@@ -525,7 +525,6 @@
   </div>
 
   <!-- 隠しファイル入力 -->
-  <input type="file" id="hidden-png-input" accept="image/png,image/webp,image/svg+xml" class="hidden" />
   <input type="file" id="hidden-illust-input" accept="image/png,image/jpeg,image/webp,image/svg+xml" multiple class="hidden" />
   <input type="file" id="hidden-csv-input" accept=".csv,.tsv,.txt" class="hidden" />
 
@@ -588,6 +587,12 @@
         { id: 'yumekuira', name: 'ユメクイラ', attr: '闇', color: '#493568', customImg: 'https://tt-sensei.github.io/navi-character-/assets/web/fantasy/monsters/zako/yumekuira.webp' },
       ],
       illustCategory: '表彰',
+      assetCategory: 'celebrate',
+      assetQuery: '',
+      assetLimit: 24,
+      navianAttr: 'all',
+      navianStage: 'all',
+      naviCharFilter: 'all',
       // ユーザーが取り込んだマイイラスト（localStorage保存対応）
       myIllusts: [],
     };
@@ -709,6 +714,222 @@
       ['cracker','表彰','クラッカー', P('M10 92L32 40l30 30Z', '#ff5d8f') + P('M25 57l21 20-10 4-16-15ZM16 77l8 9-9 4Z', '#ffd23f', NS) + E(47, 55, 8, 22, '#8a2846', 'transform="rotate(-45 47 55)"') + L('M50 44q-2-14 8-16t6-18M60 52q10-10 18-2t16-4', '#47a6ff', 4) + star(78, 24, 9) + star(86, 70, 7, '#5ccb6e') + C(34, 16, 4, '#ff5d8f') + C(64, 36, 4, '#ffa23a') + spark(84, 46, 8, '#9a72e8')],
       ['bird','勉強・動物','青い鳥', P('M28 62L5 52l6 17-7 12 28-4Z', '#2f8fd8') + P('M18 62c0-18 17-26 34-20c2-32 44-30 40 2c2 26-16 40-39 40S18 76 18 62Z', '#55c2f5') + P('M42 72q16 14 36 2q-8 10-24 9Z', '#e8f8ff', NS) + P('M34 58q20-6 30 10q-18 12-30-10Z', '#2f9be8') + C(73, 38, 4.5, INK, NS) + C(75, 36, 1.6, '#fff', NS) + E(77, 49, 6, 3.5, '#ff8fa3', NS) + P('M88 38l11 6-11 6Z', '#ffb02e') + L('M46 84v10M62 83v11', '#d9822b', 4)],
     ].map(([id, cat, name, body, vb]) => ({ id, cat, name, svg: art(body, vb) }));
+
+
+    /* =========================================================================
+       NAVI CHARACTER イラストライブラリ
+       カタログはイラストタブを開いたときだけ読み込む。サムネイルは遅延読み込みし、
+       一度に24件だけ表示するので、ナビアン全402体でも初期表示は重くならない。
+       ========================================================================= */
+    const NAVI_ASSET_BASE = 'https://tt-sensei.github.io/navi-character-/';
+    const NAVI_CATALOG_URL = 'https://raw.githubusercontent.com/TT-sensei/navi-character-/main/catalog.json';
+    const ASSET_CATEGORIES = [
+      ['celebrate', '6人のお祝い'],
+      ['clear', 'ゲームクリア・達成'],
+      ['daily', '日常・学習'],
+      ['navichara', 'ナビキャラ'],
+      ['navian', 'ナビアン'],
+      ['items', '道具・学用品'],
+      ['builtin', '内蔵イラスト'],
+    ];
+    let assetCatalog = null;
+    let assetCatalogPromise = null;
+    let assetCatalogError = false;
+
+    const assetUrl = path => NAVI_ASSET_BASE + path;
+    const webpPath = (base, file) => base.replace(/\/$/, '') + '/' + file.replace(/\.[^.]+$/, '.webp');
+    const cleanAssetName = value => String(value || '').replace(/（[^）]*）/g, '').replace(/、.*$/, '').trim();
+    const makeAsset = (category, name, path, shape = 'square', extra = {}) => ({
+      id: category + ':' + path,
+      category,
+      name,
+      src: assetUrl(path),
+      shape,
+      ...extra,
+      keywords: [name, path, extra.keywords || '', extra.attr || '', extra.stage || '', extra.charName || ''].join(' '),
+    });
+
+    const CELEBRATE_SLUGS = [
+      'group-celebration', 'group-confetti-jump', 'group-celebration-cake', 'group-trophy-steps',
+      'group-balloon-arch', 'group-high-five', 'group-goal-tape', 'group-clear-medals',
+      'group-clear-star', 'group-clear-crown', 'group-clear-treasure', 'group-clear-gem',
+      'group-clear-rainbow', 'group-cheering', 'group-jump-cheer', 'group-jumping',
+      'group-huddle', 'group-circle', 'group-welcome', 'group-standing-peace',
+      'group-walk-smile', 'group-walk-parade', 'group-presenting', 'group-sky',
+    ];
+    const CLEAR_SLUGS = [
+      'group-fantasy-clear', 'group-fantasy-celebration', 'group-fantasy-reward', 'group-fantasy-ending',
+      'group-fantasy-festival', 'group-fantasy-departure', 'pair-fantasy-treasure-kai-nami',
+      'pair-fantasy-meetnavian-sora-saku', 'pair-fantasy-petnavian-saku-nami',
+      'pair-fantasy-walknavian-kai-riku', 'pair-fantasy-treatnavian-tsuki-sora',
+      'trio-fantasy-boss-nami-sora-kai', 'trio-fantasy-dragon-sora-nami-kai',
+      'group-fantasy-action', 'group-fantasy-battle', 'group-fantasy-training',
+      'group-navian-meadow', 'group-navian-beach', 'group-navian-snow', 'group-navian-festival',
+      'group-navian-picnic', 'group-navian-sky', 'group-navian-river', 'group-navian-camp',
+      'group-navian-training', 'group-navian-dojo', 'group-navian-mockbattle', 'group-navian-magicshow',
+      'group-navian-lastbattle', 'group-navian-lastcastle', 'group-navian-lastsky', 'group-navian-evoadventure',
+    ];
+
+    function fallbackAssets(category) {
+      if (category === 'celebrate') {
+        return CELEBRATE_SLUGS.slice(0, 12).map(slug => makeAsset(category, '6人のお祝い', 'assets/web/groups/' + slug + '.webp', 'scene', { keywords: slug }));
+      }
+      if (category === 'clear') {
+        return CLEAR_SLUGS.slice(0, 12).map(slug => makeAsset(category, 'ゲームクリア・達成', 'assets/web/fantasy/groups/' + slug + '.webp', 'scene', { keywords: slug }));
+      }
+      if (category === 'daily') {
+        return [
+          ['教室・授業前の準備', 'assets/web/groups/daily/group-daily-classroom.webp'],
+          ['協力して学ぶ時間', 'assets/web/groups/daily/group-daily-study.webp'],
+          ['国語・みんなで文章を読む', 'assets/web/groups/learning/group-learning-japanese-reading.webp'],
+          ['算数・図を使って考える', 'assets/web/groups/learning/group-learning-math-diagram.webp'],
+          ['理科・観察する', 'assets/web/groups/learning/group-learning-science-observation.webp'],
+          ['社会・地図から調べる', 'assets/web/groups/learning/group-learning-social-map.webp'],
+        ].map(([name, path]) => makeAsset(category, name, path, 'scene'));
+      }
+      if (category === 'navichara') {
+        return state.naviChars.flatMap(c => [
+          makeAsset(category, c.name + '・お祝い', 'assets/web/characters/' + c.id + '/expressions/08-celebrating.webp', 'square', { charId: c.id, charName: c.name }),
+          makeAsset(category, c.name + '・完成', 'assets/web/characters/' + c.id + '/fullbody/complete.webp', 'square', { charId: c.id, charName: c.name }),
+        ]);
+      }
+      if (category === 'navian') {
+        return state.navians.map(c => makeAsset(category, c.name, 'assets/web/fantasy/monsters/zako/' + c.id + '.webp', 'square', { attr: c.attr, stage: '通常' }));
+      }
+      if (category === 'items') {
+        return [
+          ['虫めがね', 'mushimegane'], ['地球儀', 'chikyugi'], ['絵の具', 'enogu'],
+          ['サッカーボール', 'soccer-ball'], ['エプロン', 'apron'], ['ノート', 'note'],
+          ['鉛筆', 'enpitsu'], ['桜', 'sakura'], ['雪だるま', 'yukidaruma'],
+          ['ピアニカ', 'pianica'], ['タンバリン', 'tambourine'], ['なわとび', 'nawatobi'],
+        ].map(([name, slug]) => makeAsset(category, name, 'assets/web/items/' + slug + '.webp'));
+      }
+      return [];
+    }
+
+    function buildCatalogAssets(category) {
+      const c = assetCatalog;
+      if (!c) return fallbackAssets(category);
+      try {
+        if (category === 'celebrate') {
+          const usage = c.groups.usage || {};
+          const shortNames = { 'group-celebration': '6人でお祝い', 'group-confetti-jump': '紙吹雪ジャンプ', 'group-celebration-cake': 'ケーキでお祝い', 'group-trophy-steps': 'トロフィー', 'group-balloon-arch': '風船アーチ', 'group-high-five': 'ハイタッチ', 'group-goal-tape': 'ゴールテープ', 'group-clear-medals': '金メダル', 'group-clear-star': '大きな金の星', 'group-clear-crown': '大きな王冠', 'group-clear-treasure': '宝箱', 'group-clear-gem': '虹色の宝石', 'group-clear-rainbow': '虹のアーチ', 'group-cheering': '応援・達成', 'group-jump-cheer': 'ジャンプして喜ぶ', 'group-jumping': '手をつないでジャンプ', 'group-huddle': '肩を組む6人', 'group-circle': '円陣の6人', 'group-welcome': '手をのばして迎える', 'group-standing-peace': '並んでピース', 'group-walk-smile': '笑顔で歩く', 'group-walk-parade': '手をふって歩く', 'group-presenting': '6人で案内', 'group-sky': '青空の集合' };
+          return CELEBRATE_SLUGS.map(slug => { const desc = usage[slug.replace(/^group-/, '')] || usage[slug] || ''; return makeAsset(category, shortNames[slug] || cleanAssetName(desc) || '6人のお祝い', 'assets/web/groups/' + slug + '.webp', 'scene', { keywords: desc + ' お祝い 喜ぶ 達成 ' + slug }); });
+        }
+        if (category === 'clear') {
+          const usage = c.fantasy.groups.usage || {};
+          return CLEAR_SLUGS.map(slug => makeAsset(category, cleanAssetName(usage[slug]) || 'ゲームクリア・達成', 'assets/web/fantasy/groups/' + slug + '.webp', 'scene', { keywords: (usage[slug] || '') + ' ' + slug }));
+        }
+        if (category === 'daily') {
+          const daily = (c.groups.daily.files || []).map(file => {
+            const slug = file.replace(/\.[^.]+$/, '');
+            const name = cleanAssetName(c.groups.daily.usage[slug]) || slug;
+            return makeAsset(category, name, webpPath(c.groups.daily.webBasePath, file), 'scene', { keywords: (c.groups.daily.usage[slug] || '') + ' 日常 ' + slug });
+          });
+          const learning = (c.groups.learning.files || []).map(file => {
+            const slug = file.replace(/\.[^.]+$/, '');
+            const name = cleanAssetName(c.groups.learning.usage[slug]) || slug;
+            return makeAsset(category, name, webpPath(c.groups.learning.webBasePath, file), 'scene', { keywords: (c.groups.learning.usage[slug] || '') + ' 学習 ' + slug });
+          });
+          const joyful = /応援|卒業|発表|合唱|運動|体育|リレー|サッカー|ステージ|お祝い|喜|達成|クリア|表彰|ゴール|ハイタッチ|ジャンプ/;
+          return [...daily, ...learning].sort((a, b) => (joyful.test(b.keywords) ? 1 : 0) - (joyful.test(a.keywords) ? 1 : 0));
+        }
+        if (category === 'navichara') {
+          const poseLabels = {
+            complete: '完成', correct: '正解', waving: '手をふる', hint: 'ヒント', retry: 'もう一度',
+            'arms-up': 'ばんざい', jumping: 'ジャンプ', laughing: '笑顔', 'thumbs-up': 'いいね',
+            'quiet-victory': 'やった', curtsy: 'おじぎ', 'finger-heart': 'ハート', 'heart-hands': 'ハート',
+            'peace-sign': 'ピース', 'hands-up': '両手アップ', reading: '読書', pointing: '指さし',
+          };
+          const exprLabels = {
+            '01-normal-smile': '笑顔', '02-happy': 'うれしい', '03-thinking': '考える', '04-idea': 'ひらめき',
+            '05-surprised': 'びっくり', '06-troubled': '困った', '07-encouraging': '応援',
+            '08-celebrating': 'お祝い', '09-frustrated': 'くやしい', '10-confident': '自信',
+          };
+          const charNames = { riku: 'りく', sora: 'そら', kai: 'かい', saku: 'さく', tsuki: 'つき', nami: 'なみ', shin: 'しん先生', rin: 'りん先生' };
+          const list = [];
+          Object.entries(c.characters || {}).forEach(([id, data]) => {
+            const charName = charNames[id] || id;
+            (data.fullbody || []).forEach(pose => {
+              list.push(makeAsset(category, charName + '・' + (poseLabels[pose] || pose), 'assets/web/characters/' + id + '/fullbody/' + pose + '.webp', 'square', { charId: id, charName, keywords: pose + ' 喜ぶ お祝い 達成', priority: ['complete','correct','arms-up','jumping','laughing','thumbs-up','peace-sign','hands-up','quiet-victory','finger-heart','heart-hands','curtsy'].includes(pose) ? 0 : 2 }));
+            });
+            (data.expressions || []).forEach(expr => {
+              list.push(makeAsset(category, charName + '・' + (exprLabels[expr] || expr), 'assets/web/characters/' + id + '/expressions/' + expr + '.webp', 'square', { charId: id, charName, keywords: expr + ' 喜ぶ お祝い 達成', priority: ['08-celebrating','02-happy','10-confident','07-encouraging','01-normal-smile'].includes(expr) ? 0 : 1 }));
+            });
+          });
+          return list.sort((a, b) => (a.priority ?? 2) - (b.priority ?? 2));
+        }
+        if (category === 'navian') {
+          const monsters = c.fantasy.monsters;
+          const attrJa = { fire: '火', grass: '草', water: '水', wind: '風', light: '光', dark: '闇' };
+          const stages = [
+            ['zako', 'zako', '通常'],
+            ['zakoEvolved', 'zako-evolved', 'エボル'],
+            ['zakoLastevo', 'zako-lastevo', 'ラスエボ'],
+            ['boss', 'boss', 'ボス'],
+          ];
+          const list = [];
+          stages.forEach(([key, folder, stage]) => {
+            (monsters[key] || []).forEach(slug => {
+              const baseSlug = slug.replace(/-evolved$/, '').replace(/-lastevo$/, '');
+              const attrKey = (monsters.attributes.zako || {})[baseSlug] || (monsters.attributes.boss || {})[slug] || '';
+              const name = String((monsters.displayNamesJa || {})[slug] || slug).replace(/^👑/, '');
+              list.push(makeAsset(category, name, 'assets/web/fantasy/monsters/' + folder + '/' + slug + '.webp', 'square', {
+                attr: attrJa[attrKey] || '',
+                stage,
+                keywords: slug + ' ' + baseSlug,
+              }));
+            });
+          });
+          return list;
+        }
+        if (category === 'items') {
+          return (c.items.files || []).map(file => {
+            const slug = file.replace(/\.[^.]+$/, '');
+            const name = c.items.usage[slug] || slug;
+            return makeAsset(category, name, webpPath(c.items.webBasePath, file), 'square', { keywords: slug });
+          });
+        }
+      } catch (e) {
+        console.warn('イラストカタログの組み立てに失敗:', e);
+        return fallbackAssets(category);
+      }
+      return [];
+    }
+
+    function loadAssetCatalog() {
+      if (assetCatalog || assetCatalogPromise) return assetCatalogPromise;
+      assetCatalogPromise = fetch(NAVI_CATALOG_URL)
+        .then(res => {
+          if (!res.ok) throw new Error('catalog ' + res.status);
+          return res.json();
+        })
+        .then(data => {
+          assetCatalog = data;
+          assetCatalogError = false;
+          if (state.activeLeftTab === 'illustrations') renderLeftPanel();
+        })
+        .catch(err => {
+          console.warn('イラストカタログ読込エラー:', err);
+          assetCatalogError = true;
+          if (state.activeLeftTab === 'illustrations') renderLeftPanel();
+        });
+      return assetCatalogPromise;
+    }
+
+    function filteredAssets() {
+      let list = buildCatalogAssets(state.assetCategory);
+      const q = state.assetQuery.trim().toLowerCase();
+      if (q) list = list.filter(item => item.keywords.toLowerCase().includes(q));
+      if (state.assetCategory === 'navian') {
+        if (state.navianAttr !== 'all') list = list.filter(item => item.attr === state.navianAttr);
+        if (state.navianStage !== 'all') list = list.filter(item => item.stage === state.navianStage);
+      }
+      if (state.assetCategory === 'navichara' && state.naviCharFilter !== 'all') {
+        list = list.filter(item => item.charId === state.naviCharFilter);
+      }
+      return list;
+    }
 
     // 実用的な賞状文例集（10種）
     const TEXT_TEMPLATES = [
@@ -1082,12 +1303,13 @@
             const svgEl = inner.querySelector('svg');
             if (svgEl) { svgEl.style.width = '100%'; svgEl.style.height = '100%'; }
           } else if (item.type === 'custom') {
-            inner.innerHTML = `<img src="${item.src}" class="w-full h-full object-contain" alt="マイイラスト" />`;
+            const label = escapeHtml(item.name || 'イラスト');
+            inner.innerHTML = `<img crossorigin="anonymous" src="${item.src}" class="w-full h-full object-contain" alt="${label}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" /><div style="display:none" class="w-full h-full items-center justify-center text-center rounded-xl border-2 border-dashed border-slate-300 bg-white/80 text-slate-600 font-bold p-2">${label}</div>`;
           } else {
             const list = item.type === 'navichara' ? state.naviChars : state.navians;
             const charObj = list.find(c => c.id === item.charId);
             if (charObj && charObj.customImg) {
-              inner.innerHTML = `<img crossorigin="anonymous" src="${charObj.customImg}" class="w-full h-full object-contain" alt="${charObj.name}" />`;
+              inner.innerHTML = `<img crossorigin="anonymous" src="${charObj.customImg}" class="w-full h-full object-contain" alt="${charObj.name}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" /><div style="display:none" class="w-full h-full items-center justify-center text-center rounded-full border-2 border-dashed border-slate-300 bg-white/80 text-slate-600 font-bold p-2">${escapeHtml(charObj.name)}</div>`;
             } else if (charObj) {
               inner.innerHTML = getCharSVG(charObj, item.type === 'navian');
               const svgEl = inner.querySelector('svg');
@@ -1344,7 +1566,8 @@
               ${state.hideAllChars ? 'キャラ再表示' : 'キャラなし正式賞状'}
             </button>
           </div>
-          <p class="text-[10px] text-slate-500">クリックで追加。公式画像を使っています。「画像変更」で手元の透過PNGにも差し替えできます。</p>
+          <p class="text-[10px] text-slate-500">クリックで追加。公式画像をそのまま使っています。喜んでいる場面絵やナビアン全402体は、イラストタブで探せます。</p>
+          <button id="btn-goto-illustrations" class="w-full py-2 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 text-xs font-bold transition">イラストタブで公式素材を探す</button>
 
           <div class="space-y-1.5">
             <div class="text-[11px] font-bold text-teal-700">● ナビキャラ（6人）</div>
@@ -1355,9 +1578,7 @@
                     ${c.customImg ? `<img crossorigin="anonymous" src="${c.customImg}" class="w-full h-full object-contain"/>` : getCharSVG(c, false)}
                   </button>
                   <div class="text-[11px] font-bold text-slate-700">${c.name}</div>
-                  <button data-upload-char="navichara:${c.id}" class="w-full py-1 rounded-md bg-slate-100 hover:bg-teal-50 hover:text-teal-700 text-[10px] font-bold text-slate-600">
-                    ${c.customImg ? '画像変更' : '画像読込'}
-                  </button>
+                  <button data-add-char="navichara:${c.id}" class="w-full py-1.5 rounded-md bg-teal-600 hover:bg-teal-700 text-white text-[10px] font-bold transition">画像を追加</button>
                 </div>
               `).join('')}
             </div>
@@ -1372,15 +1593,17 @@
                     ${c.customImg ? `<img crossorigin="anonymous" src="${c.customImg}" class="w-full h-full object-contain"/>` : getCharSVG(c, true)}
                   </button>
                   <div class="text-[11px] font-bold text-slate-700">${c.name}（${c.attr}）</div>
-                  <button data-upload-char="navian:${c.id}" class="w-full py-1 rounded-md bg-slate-100 hover:bg-purple-50 hover:text-purple-700 text-[10px] font-bold text-slate-600">
-                    ${c.customImg ? '画像変更' : '画像読込'}
-                  </button>
+                  <button data-add-char="navian:${c.id}" class="w-full py-1.5 rounded-md bg-purple-600 hover:bg-purple-700 text-white text-[10px] font-bold transition">画像を追加</button>
                 </div>
               `).join('')}
             </div>
           </div>
         `;
 
+        document.getElementById('btn-goto-illustrations').addEventListener('click', () => {
+          state.activeLeftTab = 'illustrations';
+          renderLeftPanel();
+        });
         document.getElementById('btn-formal-mode').addEventListener('click', () => {
           state.hideAllChars = !state.hideAllChars;
           renderAll();
@@ -1391,33 +1614,55 @@
           const [type, charId] = b.dataset.addChar.split(':');
           state.hideAllChars = false;
           const dim = state.orientation === 'landscape' ? A4_LANDSCAPE : A4_PORTRAIT;
-          const item = { id: 'char-' + Date.now(), type, charId, x: dim.w - 175, y: dim.h - 175, w: 110, h: 110, rot: 0, opacity: 1, flipX: false };
+          const sameCount = state.items.filter(i => i.type === type && i.charId === charId).length;
+          const offset = Math.min(sameCount, 5) * 18;
+          const item = { id: 'char-' + Date.now() + '-' + sameCount, type, charId, x: dim.w - 175 - offset, y: dim.h - 175 - offset, w: 110, h: 110, rot: 0, opacity: 1, flipX: false };
           state.items.push(item);
           state.selectedItemId = item.id;
           renderAll();
-        }));
-        container.querySelectorAll('[data-upload-char]').forEach(b => b.addEventListener('click', () => {
-          const input = document.getElementById('hidden-png-input');
-          input.dataset.target = b.dataset.uploadChar;
-          input.value = '';
-          input.click();
+          showToast('画像を追加しました。もともとの要素はそのまま残っています');
         }));
 
       } else if (tab === 'illustrations') {
-        const cats = ['表彰', '自然・季節', 'スポーツ・音楽', '勉強・動物'];
-        const list = ILLUSTRATIONS.filter(i => i.cat === state.illustCategory);
+        if (state.assetCategory !== 'builtin') loadAssetCatalog();
+        const catalogStatus = assetCatalog
+          ? 'NAVI CHARACTERの公式素材をカテゴリごとに表示しています。'
+          : assetCatalogError
+            ? 'カタログを読み込めなかったため、代表的な素材だけ表示しています。'
+            : '公式素材の一覧を読み込んでいます。代表的な素材から先に選べます。';
+        const navianFilters = state.assetCategory === 'navian' ? `
+          <div class="space-y-1.5">
+            <div class="flex flex-wrap gap-1">
+              ${['all', '火', '草', '水', '風', '光', '闇'].map(attr => `
+                <button data-navian-attr="${attr}" class="px-2 py-1 rounded-lg text-[10px] font-bold border ${state.navianAttr === attr ? 'bg-purple-600 text-white border-purple-600' : 'bg-white text-slate-600 border-slate-200'}">${attr === 'all' ? '属性ぜんぶ' : attr}</button>
+              `).join('')}
+            </div>
+            <div class="flex flex-wrap gap-1">
+              ${['all', '通常', 'エボル', 'ラスエボ', 'ボス'].map(stage => `
+                <button data-navian-stage="${stage}" class="px-2 py-1 rounded-lg text-[10px] font-bold border ${state.navianStage === stage ? 'bg-purple-600 text-white border-purple-600' : 'bg-white text-slate-600 border-slate-200'}">${stage === 'all' ? 'すがたぜんぶ' : stage}</button>
+              `).join('')}
+            </div>
+            <p class="text-[10px] text-slate-500">全402体を一度に並べず、24件ずつ表示します。属性・すがた・名前で絞れます。</p>
+          </div>
+        ` : '';
+        const naviFilters = state.assetCategory === 'navichara' ? `
+          <div class="flex flex-wrap gap-1">
+            ${[['all', 'ぜんぶ'], ['riku', 'りく'], ['sora', 'そら'], ['kai', 'かい'], ['saku', 'さく'], ['tsuki', 'つき'], ['nami', 'なみ'], ['shin', 'しん先生'], ['rin', 'りん先生']].map(([id, label]) => `
+              <button data-navi-filter="${id}" class="px-2 py-1 rounded-lg text-[10px] font-bold border ${state.naviCharFilter === id ? 'bg-teal-600 text-white border-teal-600' : 'bg-white text-slate-600 border-slate-200'}">${label}</button>
+            `).join('')}
+          </div>
+        ` : '';
+
         container.innerHTML = `
-          <!-- 生成イラスト取り込みエリア -->
           <div class="space-y-2 pb-3 border-b border-slate-200">
             <div class="flex items-center justify-between">
               <span class="text-xs font-bold text-teal-800">生成イラスト・マイイラスト</span>
               <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-teal-50 text-teal-700">${state.myIllusts.length}件</span>
             </div>
-            <div id="illust-drop-zone" class="border-2 border-dashed border-teal-300 hover:border-teal-500 bg-teal-50/40 hover:bg-teal-50 rounded-xl p-3 text-center cursor-pointer transition">
+            <div id="illust-drop-zone" class="border-2 border-dashed border-teal-300 hover:border-teal-500 bg-teal-50/40 hover:bg-teal-50 rounded-xl p-2.5 text-center cursor-pointer transition">
               <div class="text-teal-700 font-bold text-xs">＋ 生成イラストを取り込む</div>
-              <div class="text-[10px] text-slate-500 mt-0.5">PNG/JPGをドロップまたはクリック<br/>（白背景の自動透過・切り抜き対応）</div>
+              <div class="text-[10px] text-slate-500 mt-0.5">PNG/JPGをドロップまたはクリック（白背景の自動透過・切り抜き対応）</div>
             </div>
-
             ${state.myIllusts.length > 0 ? `
               <div class="grid grid-cols-3 gap-2 pt-1">
                 ${state.myIllusts.map(mi => `
@@ -1432,23 +1677,147 @@
             ` : ''}
           </div>
 
-          <div class="text-xs font-bold text-slate-700">内蔵SVGイラスト（${ILLUSTRATIONS.length}種）</div>
-          <div class="flex flex-wrap gap-1">
-            ${cats.map(c => `
-              <button data-icat="${c}" class="icat-btn px-2 py-1 rounded-lg text-[10px] font-bold border ${state.illustCategory === c ? 'bg-teal-600 text-white border-teal-600' : 'bg-white text-slate-600 border-slate-200'}">${c}</button>
-            `).join('')}
-          </div>
-          <div class="grid grid-cols-3 gap-2">
-            ${list.map(i => `
-              <button data-add-ill="${i.id}" class="p-2 rounded-xl border border-slate-200 bg-white hover:border-teal-400 transition flex flex-col items-center gap-1">
-                <div class="w-10 h-10">${i.svg}</div>
-                <span class="text-[10px] text-slate-600 truncate w-full text-center">${i.name}</span>
-              </button>
-            `).join('')}
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="text-xs font-bold text-slate-700">公式イラスト</div>
+              <div id="asset-count" class="text-[10px] font-bold text-slate-500"></div>
+            </div>
+            <p class="text-[10px] text-slate-500 leading-relaxed">${catalogStatus}クリックで賞状に置けます。</p>
+            <input id="asset-search" type="search" value="${escapeHtml(state.assetQuery)}" placeholder="名前でさがす（例：トロフィー、タキビン、読書）" class="w-full text-xs border border-slate-300 rounded-xl px-3 py-2 bg-white focus:outline-none focus:border-teal-500" />
+            <div class="flex flex-wrap gap-1">
+              ${ASSET_CATEGORIES.map(([id, label]) => `
+                <button data-asset-cat="${id}" class="px-2 py-1.5 rounded-lg text-[10px] font-bold border ${state.assetCategory === id ? 'bg-teal-600 text-white border-teal-600' : 'bg-white text-slate-600 border-slate-200 hover:border-teal-300'}">${label}</button>
+              `).join('')}
+            </div>
+            ${navianFilters}
+            ${naviFilters}
+            <div id="asset-results"></div>
           </div>
         `;
 
-        // ドロップ＆クリック取込イベント
+        const renderAssetResults = () => {
+          const results = document.getElementById('asset-results');
+          const countEl = document.getElementById('asset-count');
+          if (!results) return;
+
+          if (state.assetCategory === 'builtin') {
+            const cats = ['表彰', '自然・季節', 'スポーツ・音楽', '勉強・動物'];
+            const q = state.assetQuery.trim().toLowerCase();
+            const list = ILLUSTRATIONS.filter(i => i.cat === state.illustCategory && (!q || i.name.toLowerCase().includes(q) || i.cat.includes(q)));
+            if (countEl) countEl.textContent = `内蔵 ${ILLUSTRATIONS.length}種`;
+            results.innerHTML = `
+              <div class="flex flex-wrap gap-1 mb-2">
+                ${cats.map(c => `
+                  <button data-icat="${c}" class="icat-btn px-2 py-1 rounded-lg text-[10px] font-bold border ${state.illustCategory === c ? 'bg-teal-600 text-white border-teal-600' : 'bg-white text-slate-600 border-slate-200'}">${c}</button>
+                `).join('')}
+              </div>
+              <div class="grid grid-cols-3 gap-2">
+                ${list.map(i => `
+                  <button data-add-ill="${i.id}" class="p-2 rounded-xl border border-slate-200 bg-white hover:border-teal-400 transition flex flex-col items-center gap-1">
+                    <div class="w-10 h-10">${i.svg}</div>
+                    <span class="text-[10px] text-slate-600 truncate w-full text-center">${i.name}</span>
+                  </button>
+                `).join('')}
+              </div>
+              ${list.length === 0 ? '<p class="text-[11px] text-slate-500 py-3 text-center">見つかりませんでした。言葉を短くしてみてください。</p>' : ''}
+            `;
+            results.querySelectorAll('.icat-btn').forEach(b => b.addEventListener('click', () => {
+              state.illustCategory = b.dataset.icat;
+              renderAssetResults();
+            }));
+            results.querySelectorAll('[data-add-ill]').forEach(b => b.addEventListener('click', () => {
+              pushHistory();
+              const dim = state.orientation === 'landscape' ? A4_LANDSCAPE : A4_PORTRAIT;
+              const item = { id: 'ill-' + Date.now(), type: 'illust', illustId: b.dataset.addIll, x: Math.round(dim.w / 2 - 48), y: Math.round(dim.h / 2 - 48), w: 96, h: 96, rot: 0, opacity: 1, flipX: false };
+              state.items.push(item);
+              state.selectedItemId = item.id;
+              renderAll();
+            }));
+            return;
+          }
+
+          const list = filteredAssets();
+          const shown = list.slice(0, state.assetLimit);
+          if (countEl) countEl.textContent = `${list.length}件中 ${shown.length}件を表示`;
+          results.innerHTML = `
+            <div class="grid grid-cols-3 gap-2">
+              ${shown.map(item => `
+                <button data-add-asset="${escapeHtml(item.id)}" title="${escapeHtml(item.name)}" class="p-1.5 rounded-xl border border-slate-200 bg-white hover:border-teal-400 transition flex flex-col items-center gap-1 min-w-0">
+                  <span class="relative w-full ${item.shape === 'scene' ? 'aspect-[4/3]' : 'aspect-square'} flex items-center justify-center overflow-hidden rounded-lg bg-slate-50">
+                    <img loading="lazy" decoding="async" crossorigin="anonymous" src="${item.src}" alt="${escapeHtml(item.name)}" class="w-full h-full ${item.shape === 'scene' ? 'object-cover' : 'object-contain'}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex';" />
+                    <span style="display:none" class="absolute inset-0 items-center justify-center text-center text-[10px] font-bold text-slate-500 p-1">${escapeHtml(item.name)}</span>
+                  </span>
+                  <span class="text-[10px] leading-tight text-slate-600 w-full text-center line-clamp-2">${escapeHtml(item.name)}</span>
+                  ${item.attr || item.stage ? `<span class="text-[9px] font-bold text-purple-600">${escapeHtml([item.attr, item.stage].filter(Boolean).join('・'))}</span>` : ''}
+                </button>
+              `).join('')}
+            </div>
+            ${list.length === 0 ? '<p class="text-[11px] text-slate-500 py-3 text-center">見つかりませんでした。言葉を短くしてみてください。</p>' : ''}
+            ${shown.length < list.length ? `
+              <button id="btn-asset-more" class="w-full mt-2 py-2 rounded-xl bg-slate-100 hover:bg-teal-50 hover:text-teal-700 text-xs font-bold text-slate-700 transition">
+                もっと見る（残り${list.length - shown.length}件）
+              </button>
+            ` : ''}
+          `;
+          results.querySelectorAll('[data-add-asset]').forEach(b => b.addEventListener('click', () => {
+            const asset = list.find(item => item.id === b.dataset.addAsset);
+            if (!asset) return;
+            pushHistory();
+            state.hideAllChars = false;
+            const dim = state.orientation === 'landscape' ? A4_LANDSCAPE : A4_PORTRAIT;
+            const isScene = asset.shape === 'scene';
+            const w = isScene ? Math.min(190, dim.w - 160) : 110;
+            const h = isScene ? Math.round(w * 2 / 3) : 110;
+            const item = {
+              id: 'asset-' + Date.now(),
+              type: 'custom',
+              src: asset.src,
+              name: asset.name,
+              x: (isScene ? 52 : dim.w - w - 52) + Math.min(state.items.filter(i => i.type === 'custom' && i.src === asset.src).length, 5) * 14,
+              y: Math.max(56, dim.h - h - 48 - Math.min(state.items.filter(i => i.type === 'custom' && i.src === asset.src).length, 5) * 14),
+              w, h, rot: 0, opacity: 1, flipX: false,
+            };
+            state.items.push(item);
+            state.selectedItemId = item.id;
+            renderAll();
+            showToast(`「${asset.name}」を配置しました`);
+          }));
+          const moreBtn = document.getElementById('btn-asset-more');
+          if (moreBtn) moreBtn.addEventListener('click', () => {
+            state.assetLimit += 24;
+            renderAssetResults();
+          });
+        };
+
+        renderAssetResults();
+
+        const searchInput = document.getElementById('asset-search');
+        searchInput.addEventListener('input', e => {
+          state.assetQuery = e.target.value;
+          state.assetLimit = 24;
+          renderAssetResults();
+        });
+        container.querySelectorAll('[data-asset-cat]').forEach(b => b.addEventListener('click', () => {
+          state.assetCategory = b.dataset.assetCat;
+          state.assetLimit = 24;
+          renderLeftPanel();
+        }));
+        container.querySelectorAll('[data-navian-attr]').forEach(b => b.addEventListener('click', () => {
+          state.navianAttr = b.dataset.navianAttr;
+          state.assetLimit = 24;
+          renderLeftPanel();
+        }));
+        container.querySelectorAll('[data-navian-stage]').forEach(b => b.addEventListener('click', () => {
+          state.navianStage = b.dataset.navianStage;
+          state.assetLimit = 24;
+          renderLeftPanel();
+        }));
+        container.querySelectorAll('[data-navi-filter]').forEach(b => b.addEventListener('click', () => {
+          state.naviCharFilter = b.dataset.naviFilter;
+          state.assetLimit = 24;
+          renderLeftPanel();
+        }));
+
         const dropZone = document.getElementById('illust-drop-zone');
         dropZone.addEventListener('click', () => {
           const inp = document.getElementById('hidden-illust-input');
@@ -1470,7 +1839,6 @@
           }
         });
 
-        // マイイラスト配置・削除
         container.querySelectorAll('[data-add-custom]').forEach(b => b.addEventListener('click', () => {
           const mi = state.myIllusts.find(x => x.id === b.dataset.addCustom);
           if (!mi) return;
@@ -1479,7 +1847,7 @@
           const aspect = (mi.w && mi.h) ? mi.w / mi.h : 1;
           const w = 110;
           const h = Math.max(40, Math.round(w / aspect));
-          const item = { id: 'cust-' + Date.now(), type: 'custom', src: mi.src, x: Math.round(dim.w / 2 - w / 2), y: Math.round(dim.h / 2 - h / 2), w, h, rot: 0, opacity: 1, flipX: false };
+          const item = { id: 'cust-' + Date.now(), type: 'custom', src: mi.src, name: 'マイイラスト', x: Math.round(dim.w / 2 - w / 2), y: Math.round(dim.h / 2 - h / 2), w, h, rot: 0, opacity: 1, flipX: false };
           state.items.push(item);
           state.selectedItemId = item.id;
           renderAll();
@@ -1491,18 +1859,6 @@
           saveMyIllusts();
           renderLeftPanel();
           showToast('マイイラストを削除しました');
-        }));
-
-        container.querySelectorAll('.icat-btn').forEach(b => b.addEventListener('click', () => {
-          state.illustCategory = b.dataset.icat; renderLeftPanel();
-        }));
-        container.querySelectorAll('[data-add-ill]').forEach(b => b.addEventListener('click', () => {
-          pushHistory();
-          const dim = state.orientation === 'landscape' ? A4_LANDSCAPE : A4_PORTRAIT;
-          const item = { id: 'ill-' + Date.now(), type: 'illust', illustId: b.dataset.addIll, x: Math.round(dim.w / 2 - 48), y: Math.round(dim.h / 2 - 48), w: 96, h: 96, rot: 0, opacity: 1, flipX: false };
-          state.items.push(item);
-          state.selectedItemId = item.id;
-          renderAll();
         }));
 
       } else if (tab === 'text') {
@@ -2220,18 +2576,6 @@
       state.singleEditMode = false; renderAll();
     });
 
-    document.getElementById('hidden-png-input').addEventListener('change', (e) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      const [type, charId] = e.target.dataset.target.split(':');
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        const list = type === 'navichara' ? state.naviChars : state.navians;
-        const target = list.find(c => c.id === charId);
-        if (target) { target.customImg = ev.target.result; renderAll(); showToast(`${target.name} に画像を設定しました`); }
-      };
-      reader.readAsDataURL(file);
-    });
 
     document.getElementById('hidden-csv-input').addEventListener('change', (e) => {
       const file = e.target.files[0];
