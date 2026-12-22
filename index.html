@@ -1,0 +1,2464 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TT-sensei 賞状メーカー | 先生向けデザインツール</title>
+
+  <!-- Tailwind CSS -->
+  <script src="vendor/tailwind.js"></script>
+
+  <!-- 書体は端末のフォントを使う（外部フォント参照なし） -->
+
+  <!-- html2canvas & jsPDF -->
+  <script src="vendor/html2canvas.min.js"></script>
+  <script src="vendor/jspdf.umd.min.js"></script>
+
+  <style>
+    :root {
+      --font-mincho: 'YuMincho', 'Yu Mincho', 'Hiragino Mincho ProN', 'Noto Serif JP', serif;
+      --font-serif: 'Hiragino Mincho ProN', 'YuMincho', 'Yu Mincho', 'Noto Serif JP', serif;
+      --font-sans: 'Hiragino Kaku Gothic ProN', 'Yu Gothic', 'Noto Sans JP', sans-serif;
+      --font-maru: 'Hiragino Maru Gothic ProN', 'Yu Gothic', 'Noto Sans JP', sans-serif;
+      --font-klee: 'UD Digi Kyokasho N-R', 'UDデジタル教科書体', 'Hiragino Mincho ProN', serif;
+      --font-brush: 'HG行書体', 'HGP行書体', 'YuKyokasho', 'Hiragino Mincho ProN', serif;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background-color: #f1f5f9;
+      color: #0f172a;
+      overflow: hidden;
+      user-select: none;
+      max-width: 100vw;
+    }
+
+    /* スクロールバー */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+    /* 賞状キャンバス */
+    #certificate-paper {
+      position: relative;
+      background-color: #fffdf7;
+      box-shadow: 0 22px 50px -12px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.08);
+      transform-origin: center center;
+      overflow: hidden;
+      flex: 0 0 auto;
+      transition: background-color 0.2s ease;
+    }
+
+    /* 和紙風テクスチャ */
+    .washi-texture {
+      background-image:
+        radial-gradient(rgba(184, 154, 102, 0.11) 1px, transparent 0),
+        radial-gradient(rgba(160, 134, 88, 0.07) 1px, transparent 0);
+      background-size: 22px 22px;
+      background-position: 0 0, 11px 11px;
+    }
+
+    /* キャンバス内要素 */
+    .canvas-item {
+      position: absolute;
+      cursor: move;
+      touch-action: none;
+      box-sizing: border-box;
+      transform-origin: center center;
+    }
+    .canvas-item.selected {
+      outline: 2px solid #0d9488;
+      outline-offset: 2px;
+    }
+    .canvas-item:hover:not(.selected) {
+      outline: 1px dashed #14b8a6;
+      outline-offset: 2px;
+    }
+
+    /* リサイズ・回転ハンドル */
+    .handle {
+      position: absolute;
+      width: 12px;
+      height: 12px;
+      background: #ffffff;
+      border: 2px solid #0d9488;
+      border-radius: 9999px;
+      z-index: 35;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+    }
+    .handle-nw { top: -7px; left: -7px; cursor: nwse-resize; }
+    .handle-ne { top: -7px; right: -7px; cursor: nesw-resize; }
+    .handle-sw { bottom: -7px; left: -7px; cursor: nesw-resize; }
+    .handle-se { bottom: -7px; right: -7px; cursor: nwse-resize; }
+    .handle-rot {
+      top: -28px;
+      left: 50%;
+      transform: translateX(-50%);
+      cursor: grab;
+      background: #0d9488;
+      border-color: #ffffff;
+    }
+    .handle-rot::after {
+      content: '';
+      position: absolute;
+      top: 9px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 2px;
+      height: 17px;
+      background: #0d9488;
+      pointer-events: none;
+    }
+
+    /* 縦書き・横書き */
+    .writing-vertical {
+      writing-mode: vertical-rl;
+      text-orientation: upright;
+    }
+    .writing-horizontal {
+      writing-mode: horizontal-tb;
+    }
+
+    /* 直接編集時 */
+    .text-content[contenteditable="true"] {
+      outline: none;
+      cursor: text;
+      user-select: text;
+      background: rgba(255, 255, 255, 0.9);
+      border-radius: 4px;
+    }
+
+    /* スナップガイド */
+    .snap-guide-v {
+      position: absolute;
+      top: 0; bottom: 0; left: 50%;
+      width: 1px;
+      border-left: 1.5px dashed #e11d48;
+      pointer-events: none;
+      z-index: 40;
+      display: none;
+    }
+    .snap-guide-h {
+      position: absolute;
+      left: 0; right: 0; top: 50%;
+      height: 1px;
+      border-top: 1.5px dashed #e11d48;
+      pointer-events: none;
+      z-index: 40;
+      display: none;
+    }
+
+    /* 10mm印刷余白ガイド */
+    #margin-guide {
+      position: absolute;
+      border: 1.5px dashed rgba(13, 148, 136, 0.6);
+      pointer-events: none;
+      z-index: 25;
+      box-sizing: border-box;
+    }
+    #margin-guide::after {
+      content: '印刷安全エリア (余白 10mm・出力には含まれません)';
+      position: absolute;
+      top: 3px;
+      right: 6px;
+      font-size: 9px;
+      font-weight: 700;
+      color: rgba(13, 148, 136, 0.85);
+      background: rgba(255, 255, 255, 0.82);
+      padding: 1px 6px;
+      border-radius: 4px;
+    }
+
+    /* 二重防御1: 出力時の一時非表示クラス */
+    .exporting .handle,
+    .exporting #margin-guide,
+    .exporting .snap-guide-v,
+    .exporting .snap-guide-h {
+      display: none !important;
+      visibility: hidden !important;
+      opacity: 0 !important;
+    }
+    .exporting .canvas-item.selected,
+    .exporting .canvas-item:hover {
+      outline: none !important;
+    }
+
+    /* 二重防御2: 印刷スタイルでの完全除外 */
+    @media print {
+      body * { visibility: hidden; }
+      #certificate-paper, #certificate-paper * { visibility: visible; }
+      #certificate-paper {
+        position: fixed !important;
+        left: 0 !important; top: 0 !important;
+        transform: none !important;
+        box-shadow: none !important;
+        width: 100vw !important;
+        height: 100vh !important;
+        margin: 0 !important;
+      }
+      .handle, #margin-guide, .snap-guide-v, .snap-guide-h, [data-export-ignore="true"] {
+        display: none !important;
+        visibility: hidden !important;
+      }
+      .canvas-item { outline: none !important; }
+    }
+
+    /* レスポンシブドロワー（1024px以下） */
+    @media (max-width: 1024px) {
+      #left-sidebar {
+        position: fixed;
+        top: 3.75rem;
+        bottom: 0;
+        left: 0;
+        z-index: 40;
+        box-shadow: 10px 0 30px rgba(15, 23, 42, 0.18);
+        transform: translateX(-100%);
+      }
+      #left-sidebar.drawer-open {
+        transform: translateX(0);
+      }
+      #right-sidebar {
+        position: fixed;
+        top: 3.75rem;
+        bottom: 0;
+        right: 0;
+        z-index: 40;
+        box-shadow: -10px 0 30px rgba(15, 23, 42, 0.18);
+        transform: translateX(100%);
+      }
+      #right-sidebar.drawer-open {
+        transform: translateX(0);
+      }
+    }
+
+    @media (max-width: 640px) {
+      #btn-toggle-margin, #btn-auto-align { display: none !important; }
+      header { padding-left: 8px !important; padding-right: 8px !important; gap: 4px !important; }
+      #btn-export-png, #btn-export-pdf, #btn-export-batch { padding-left: 6px !important; padding-right: 6px !important; }
+    }
+
+    /* 透明確認用の市松模様背景 */
+    .checkerboard-bg {
+      background-color: #ffffff;
+      background-image:
+        linear-gradient(45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(-45deg, #e2e8f0 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #e2e8f0 75%),
+        linear-gradient(-45deg, transparent 75%, #e2e8f0 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0px;
+    }
+
+    /* 切り抜きトリミング枠 */
+    #crop-canvas-wrap {
+      position: relative;
+      display: inline-block;
+      touch-action: none;
+      cursor: crosshair;
+    }
+    #crop-selection-box {
+      position: absolute;
+      border: 2px dashed #0d9488;
+      background: rgba(13, 148, 136, 0.14);
+      box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.35);
+      pointer-events: none;
+      display: none;
+    }
+  </style>
+</head>
+<body class="h-screen flex flex-col">
+
+  <!-- ==================== 1. 上部ヘッダーバー ==================== -->
+  <header class="h-[60px] bg-white border-b border-slate-200 px-3 flex items-center justify-between gap-2 shrink-0 z-30 shadow-xs">
+    <!-- 左：ロゴ＆左パネル開閉＆Undo -->
+    <div class="flex items-center gap-2 shrink-0">
+      <button id="btn-toggle-left" class="p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition border border-slate-200" title="左パネル（素材・名簿）を開閉">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" /></svg>
+      </button>
+      <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-slate-800 via-slate-700 to-teal-700 flex items-center justify-center text-amber-300 shadow-sm shrink-0">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z" />
+        </svg>
+      </div>
+      <div class="leading-tight hidden sm:block">
+        <div class="font-bold text-slate-800 text-sm tracking-tight">TT-sensei 賞状メーカー</div>
+        <div class="text-[10px] text-slate-400">先生向けデザインツール</div>
+      </div>
+      <button id="btn-undo" class="ml-1 px-2 py-1.5 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100 disabled:opacity-35 text-xs font-bold flex items-center gap-1 transition" title="直前の操作を元に戻す (Ctrl+Z)" disabled>
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" /></svg>
+        <span class="hidden xl:inline">戻す</span>
+      </button>
+    </div>
+
+    <!-- 中央：用紙向き・横書/縦書・10mm余白・ズーム・美しく整列 -->
+    <div class="flex items-center gap-1.5 overflow-x-auto py-1 no-scrollbar min-w-0">
+      <!-- A4縦・横切替 -->
+      <div class="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 shrink-0">
+        <button id="btn-orient-landscape" class="px-2 py-1 text-xs font-bold rounded-md transition flex items-center gap-1 bg-white text-slate-800 shadow-xs">
+          <span class="inline-block w-3 h-2 border border-current rounded-[2px]"></span> A4横
+        </button>
+        <button id="btn-orient-portrait" class="px-2 py-1 text-xs font-bold rounded-md transition flex items-center gap-1 text-slate-500 hover:text-slate-800">
+          <span class="inline-block w-2 h-3 border border-current rounded-[2px]"></span> A4縦
+        </button>
+      </div>
+
+      <!-- 横書き・縦書き切替 -->
+      <div class="flex items-center bg-slate-100 p-0.5 rounded-lg border border-slate-200 shrink-0">
+        <button id="btn-dir-h" class="px-2 py-1 text-xs font-bold rounded-md transition bg-white text-slate-800 shadow-xs" title="賞状全体を横書きレイアウトに切替">横書き</button>
+        <button id="btn-dir-v" class="px-2 py-1 text-xs font-bold rounded-md transition text-slate-500 hover:text-slate-800" title="賞状全体を伝統的な縦書きレイアウトに切替">縦書き</button>
+      </div>
+
+      <!-- 10mm印刷余白ガイド切替 -->
+      <button id="btn-toggle-margin" class="px-2 py-1.5 rounded-lg text-xs font-bold border transition shrink-0 flex items-center gap-1 bg-teal-50 text-teal-800 border-teal-200 hover:bg-teal-100" title="10mm印刷余白ガイドの表示切替（印刷・PDFには含まれません）">
+        <span class="w-2 h-2 rounded-full bg-teal-500" id="margin-dot"></span>
+        <span class="hidden md:inline">10mm余白</span>
+      </button>
+
+      <!-- ズーム切替 -->
+      <div class="hidden lg:flex items-center gap-0.5 bg-slate-100 px-1.5 py-1 rounded-lg border border-slate-200 shrink-0">
+        <button id="btn-zoom-out" class="w-5 h-5 flex items-center justify-center rounded hover:bg-white text-slate-600 font-bold text-xs">-</button>
+        <span id="zoom-label" class="text-[11px] font-bold text-slate-700 w-9 text-center">100%</span>
+        <button id="btn-zoom-in" class="w-5 h-5 flex items-center justify-center rounded hover:bg-white text-slate-600 font-bold text-xs">+</button>
+        <div class="w-px h-3.5 bg-slate-300 mx-0.5"></div>
+        <button id="btn-zoom-100" class="text-[10px] px-1.5 py-0.5 rounded hover:bg-white text-slate-600 font-bold">100%</button>
+        <button id="btn-zoom-fit" class="text-[10px] px-1.5 py-0.5 rounded bg-white text-teal-700 border border-slate-200 font-bold shadow-2xs">合わせる</button>
+      </div>
+
+      <!-- 美しく整列 -->
+      <button id="btn-auto-align" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 transition shrink-0 flex items-center gap-1" title="文字要素を用紙向き・縦横書きに合わせて美しく自動整列">
+        <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M7 12h10M9 18h6" /></svg>
+        <span class="hidden sm:inline">美しく整列</span>
+      </button>
+    </div>
+
+    <!-- 右：出力ボタン群（役割がひと目で分かる補助ラベル付き）＆右パネル開閉 -->
+    <div class="flex items-center gap-1.5 shrink-0">
+      <button id="btn-export-png" class="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 border border-slate-200 transition flex flex-col items-center leading-tight" title="現在表示中の賞状1枚を高解像度PNG画像として保存します">
+        <span class="text-xs font-bold">PNG保存</span>
+        <span class="text-[9px] text-slate-500 hidden sm:inline">この1枚・画像</span>
+      </button>
+      <button id="btn-export-pdf" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-900 text-white transition shadow-xs flex flex-col items-center leading-tight" title="現在表示中の賞状1枚をA4印刷用PDFとして保存します">
+        <span class="text-xs font-bold">PDF保存</span>
+        <span class="text-[9px] text-slate-300 hidden sm:inline">この1枚・印刷</span>
+      </button>
+      <button id="btn-export-batch" class="px-2.5 py-1 rounded-lg transition shadow-xs flex flex-col items-center leading-tight" title="名簿に登録された全員分の賞状を1つのPDFにまとめて出力します">
+        <span class="text-xs font-bold flex items-center gap-1">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" /></svg>
+          一括PDF
+        </span>
+        <span id="batch-btn-sub" class="text-[9px] hidden sm:inline">名簿0人</span>
+      </button>
+      <button id="btn-toggle-right" class="p-2 rounded-lg text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition border border-slate-200" title="右パネル（詳細設定）を開閉">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" /></svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- モバイル・タブレット用ドロワー背景オーバーレイ -->
+  <div id="drawer-backdrop" class="hidden fixed inset-0 top-[60px] bg-slate-900/40 backdrop-blur-[1px] z-30 lg:hidden"></div>
+
+  <!-- ==================== メイン 3ペイン ==================== -->
+  <div class="flex-1 flex overflow-hidden relative">
+
+    <!-- 2. 左パネル（上部横スクロール対応タブバー＋コンテンツ） -->
+    <aside id="left-sidebar" class="w-80 bg-white border-r border-slate-200 flex flex-col shrink-0 z-20 transition-transform duration-200">
+      <!-- クリーンな横並びタブバー（狭い幅でも潰れない） -->
+      <nav class="flex items-center border-b border-slate-200 bg-slate-50 px-1.5 pt-1.5 gap-1 overflow-x-auto shrink-0">
+        <button data-tab="templates" class="left-tab shrink-0 px-2.5 py-2 rounded-t-lg flex flex-col items-center gap-0.5 text-[10px] font-bold transition border-b-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 5a1 1 0 011-1h14a1 1 0 011 1v2a1 1 0 01-1 1H5a1 1 0 01-1-1V5zM4 13a1 1 0 011-1h6a1 1 0 011 1v6a1 1 0 01-1 1H5a1 1 0 01-1-1v-6zM16 13a1 1 0 011-1h2a1 1 0 011 1v6a1 1 0 01-1 1h-2a1 1 0 01-1-1v-6z" /></svg>
+          <span>テンプレ</span>
+        </button>
+        <button data-tab="characters" class="left-tab shrink-0 px-2.5 py-2 rounded-t-lg flex flex-col items-center gap-0.5 text-[10px] font-bold transition border-b-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14.828 14.828a4 4 0 01-5.656 0M9 10h.01M15 10h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
+          <span>キャラ</span>
+        </button>
+        <button data-tab="illustrations" class="left-tab shrink-0 px-2.5 py-2 rounded-t-lg flex flex-col items-center gap-0.5 text-[10px] font-bold transition border-b-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z" /></svg>
+          <span>イラスト</span>
+        </button>
+        <button data-tab="text" class="left-tab shrink-0 px-2.5 py-2 rounded-t-lg flex flex-col items-center gap-0.5 text-[10px] font-bold transition border-b-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" /></svg>
+          <span>文字・文例</span>
+        </button>
+        <button data-tab="roster" class="left-tab shrink-0 px-2.5 py-2 rounded-t-lg flex flex-col items-center gap-0.5 text-[10px] font-bold transition border-b-2">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
+          <span id="roster-tab-label">名簿 0人</span>
+        </button>
+      </nav>
+
+      <!-- タブ中身 -->
+      <div id="left-panel-content" class="flex-1 overflow-y-auto p-3.5 space-y-3.5"></div>
+    </aside>
+
+    <!-- 3. 中央メインキャンバスエリア -->
+    <main class="flex-1 bg-slate-200/75 flex flex-col relative overflow-hidden">
+      <!-- 上部：名簿連携バー（名簿が1人以上かつ一括モードONのときのみ表示。0人のときは絶対に出さない） -->
+      <div id="roster-top-bar" class="hidden h-11 bg-white/95 backdrop-blur-xs border-b border-slate-200 px-3 flex items-center justify-between gap-2 text-xs shrink-0 z-10 shadow-2xs overflow-x-auto">
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="px-2 py-0.5 rounded-full bg-teal-600 text-white font-bold text-[10px] shrink-0">名簿連携中</span>
+          <span id="roster-counter" class="text-slate-700 font-bold shrink-0">1 / 5人</span>
+          <button id="btn-prev-student" class="px-2 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 font-bold text-slate-700 disabled:opacity-40 shrink-0">◀ 前へ</button>
+          <select id="student-select" class="text-xs font-bold text-slate-800 border border-slate-300 rounded-md px-2 py-1 bg-white focus:outline-none focus:border-teal-500 max-w-[180px]"></select>
+          <button id="btn-next-student" class="px-2 py-1 rounded-md border border-slate-200 bg-slate-50 hover:bg-slate-100 font-bold text-slate-700 disabled:opacity-40 shrink-0">次へ ▶</button>
+        </div>
+        <button id="btn-toggle-single-mode" class="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-bold transition shrink-0">
+          単体編集へ切替
+        </button>
+      </div>
+
+      <!-- 単体編集モード復帰バー（名簿登録済みで単体編集に切り替えているときのみ表示） -->
+      <div id="single-mode-bar" class="hidden h-9 bg-amber-50 border-b border-amber-200 px-3 flex items-center justify-between text-xs shrink-0 z-10">
+        <span class="text-amber-800 font-bold">単体編集モード（名簿データと切り離して1枚編集中）</span>
+        <button id="btn-return-roster-mode" class="px-2.5 py-0.5 rounded-md bg-teal-600 hover:bg-teal-700 text-white font-bold transition">
+          名簿連携に戻す
+        </button>
+      </div>
+
+      <!-- 広いA4プレビューワークスペース -->
+      <div id="canvas-viewport" class="flex-1 overflow-auto flex items-center justify-center p-6 sm:p-8 relative">
+        <div id="certificate-paper" class="washi-texture">
+          <!-- テンプレート背景SVG -->
+          <div id="template-layer" class="absolute inset-0 pointer-events-none z-0"></div>
+          <!-- 10mm印刷余白ガイド（二重防御: data-export-ignore="true"） -->
+          <div id="margin-guide" data-export-ignore="true"></div>
+          <!-- 中央吸着スナップガイド（二重防御: data-export-ignore="true"） -->
+          <div id="snap-v" class="snap-guide-v" data-export-ignore="true"></div>
+          <div id="snap-h" class="snap-guide-h" data-export-ignore="true"></div>
+          <!-- 要素レイヤー -->
+          <div id="items-layer" class="absolute inset-0 z-10"></div>
+        </div>
+      </div>
+    </main>
+
+    <!-- 4. 右パネル（コンテキスト型インスペクター） -->
+    <aside id="right-sidebar" class="w-72 bg-white border-l border-slate-200 flex flex-col shrink-0 z-20 transition-transform duration-200">
+      <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between bg-slate-50/80">
+        <h2 id="right-panel-title" class="text-xs font-bold text-slate-700 tracking-wide">用紙・全体設定</h2>
+        <button id="btn-deselect" class="hidden text-[11px] text-teal-700 hover:underline font-bold">選択解除</button>
+      </div>
+      <div id="right-panel-content" class="flex-1 overflow-y-auto p-4 space-y-4"></div>
+    </aside>
+  </div>
+
+  <!-- ==================== 一括PDF生成 進捗モーダル ==================== -->
+  <div id="progress-modal" class="hidden fixed inset-0 bg-slate-900/55 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-6 space-y-4 text-center border border-slate-100">
+      <div class="w-12 h-12 rounded-full bg-teal-50 text-teal-600 mx-auto flex items-center justify-center">
+        <svg class="w-6 h-6 animate-spin" fill="none" viewBox="0 0 24 24">
+          <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+          <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path>
+        </svg>
+      </div>
+      <div>
+        <h3 class="font-bold text-slate-800 text-base">一括PDFを生成しています</h3>
+        <div class="text-lg font-extrabold text-teal-700 mt-1" id="progress-count">0 / 0枚（0%）</div>
+        <p class="text-xs text-slate-600 font-medium mt-1 truncate" id="progress-desc">開始しています...</p>
+      </div>
+      <div class="w-full bg-slate-100 rounded-full h-3 overflow-hidden">
+        <div id="progress-bar" class="bg-gradient-to-r from-teal-500 to-emerald-500 h-3 rounded-full transition-all duration-150" style="width: 0%"></div>
+      </div>
+      <p class="text-[10px] text-slate-400">画面を閉じずにお待ちください（メモリを節約しながら処理中）</p>
+      <button id="btn-cancel-batch" class="px-4 py-2 rounded-lg border border-slate-300 text-slate-600 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 text-xs font-bold transition">
+        生成をキャンセル
+      </button>
+    </div>
+  </div>
+
+  <!-- トースト通知 -->
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 bg-slate-800 text-white text-xs font-bold px-4 py-2.5 rounded-full shadow-lg opacity-0 pointer-events-none transition-opacity duration-300 z-50"></div>
+
+  <!-- ==================== 生成イラスト取り込みモーダル（白背景自動透過＋自由切り抜き） ==================== -->
+  <div id="illust-import-modal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-xs z-50 flex items-center justify-center p-3 sm:p-5">
+    <div class="bg-white rounded-2xl shadow-2xl max-w-3xl w-full max-h-[92vh] flex flex-col overflow-hidden border border-slate-200">
+      <!-- ヘッダー -->
+      <div class="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between bg-slate-50">
+        <div>
+          <h3 class="font-bold text-slate-800 text-sm sm:text-base">生成イラストの取り込み（白背景透過・切り抜き）</h3>
+          <p class="text-[11px] text-slate-500">画像上をドラッグして欲しいイラストだけ囲んで切り抜けます（複数回連続で追加できます）</p>
+        </div>
+        <button id="btn-close-import-modal" class="p-1.5 rounded-lg text-slate-500 hover:bg-slate-200 hover:text-slate-800 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6 18L18 6M6 6l12 12" /></svg>
+        </button>
+      </div>
+
+      <!-- コントロールバー -->
+      <div class="px-5 py-2.5 bg-white border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div class="flex flex-wrap items-center gap-3">
+          <label class="flex items-center gap-1.5 font-bold text-slate-700 cursor-pointer">
+            <input id="chk-remove-white" type="checkbox" checked class="accent-teal-600 w-4 h-4" />
+            <span>白背景を自動で透明化</span>
+          </label>
+          <div class="flex items-center gap-2">
+            <span class="text-[11px] text-slate-500 font-bold">しきい値:</span>
+            <input id="range-white-threshold" type="range" min="180" max="254" value="235" class="w-28 accent-teal-600" />
+            <span id="label-white-threshold" class="text-[11px] font-bold text-teal-700 w-7">235</span>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <span id="crop-status-text" class="text-[11px] text-slate-500">範囲未選択（ドラッグで囲めます）</span>
+          <button id="btn-clear-crop" class="hidden px-2 py-1 rounded-md border border-slate-300 text-[11px] font-bold text-slate-600 hover:bg-slate-100">選択解除</button>
+        </div>
+      </div>
+
+      <!-- プレビュー＆切り抜きキャンバス -->
+      <div class="flex-1 overflow-auto p-4 bg-slate-100 flex items-center justify-center min-h-[260px]">
+        <div id="crop-canvas-wrap" class="checkerboard-bg rounded-lg shadow-md overflow-hidden border border-slate-300">
+          <canvas id="crop-preview-canvas" class="block max-w-full max-h-[54vh]"></canvas>
+          <div id="crop-selection-box"></div>
+        </div>
+      </div>
+
+      <!-- フッターアクション -->
+      <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+        <span class="text-[11px] text-slate-500">※切り抜き後、モーダルは開いたままなので次のイラストも連続で切り抜けます</span>
+        <div class="flex items-center gap-2">
+          <button id="btn-add-full-illust" class="px-3.5 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-100 text-slate-700 text-xs font-bold transition">
+            画像全体をそのまま追加
+          </button>
+          <button id="btn-add-cropped-illust" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-xs transition disabled:opacity-40" disabled>
+            囲んだ範囲をマイイラストに追加
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 隠しファイル入力 -->
+  <input type="file" id="hidden-png-input" accept="image/png,image/webp,image/svg+xml" class="hidden" />
+  <input type="file" id="hidden-illust-input" accept="image/png,image/jpeg,image/webp,image/svg+xml" multiple class="hidden" />
+  <input type="file" id="hidden-csv-input" accept=".csv,.tsv,.txt" class="hidden" />
+
+  <script>
+    /* =========================================================================
+       TT-sensei 賞状メーカー コア状態管理
+       A4基準解像度: 1pt = 1px (297mm × 210mm => 842px × 595px)
+       10mm印刷余白 = 28.35px
+       安全コンテンツ余白 = 66px
+       ========================================================================= */
+    const A4_LANDSCAPE = { w: 842, h: 595 };
+    const A4_PORTRAIT  = { w: 595, h: 842 };
+    const MARGIN_10MM_PX = 28.35;
+    const SAFE_PAD = 66;
+
+    const state = {
+      orientation: 'landscape', // 'landscape' | 'portrait'
+      writingDir: 'horizontal', // 'horizontal' | 'vertical'
+      template: 'traditional',
+      season: 'spring',
+      paperBg: '#fffdf7',
+      washiTexture: true,
+      frameColor: '#b8860b',
+      showMarginGuide: true,
+      autoFit: true,
+      zoom: 1,
+      showStamp: true,
+      stampText: '担任之印',
+      hideAllChars: false,
+      leftOpenPC: true,
+      rightOpenPC: true,
+      activeLeftTab: 'templates',
+      selectedItemId: null,
+      items: [],
+      history: [], // Undo用スタック
+      // 名簿データ: { name, honorific, award, body, date }
+      roster: [],
+      rosterMeta: '', // 読み込み形式・列認識サマリー
+      rosterSkipHeader: true,
+      rosterDefaultHonorific: 'さん',
+      currentStudentIndex: -1,
+      singleEditMode: false,
+      cancelBatchFlag: false,
+      // ナビキャラ6人
+      naviChars: [
+        { id: 'riku', name: 'りく', role: '総合案内', color: '#2b4c7e', customImg: 'https://tt-sensei.github.io/navi-character-/assets/web/characters/riku/fullbody/complete.webp' },
+        { id: 'sora', name: 'そら', role: '国語', color: '#0ea5e9', customImg: 'https://tt-sensei.github.io/navi-character-/assets/web/characters/sora/fullbody/complete.webp' },
+        { id: 'kai', name: 'かい', role: '算数', color: '#8b5cf6', customImg: 'https://tt-sensei.github.io/navi-character-/assets/web/characters/kai/fullbody/complete.webp' },
+        { id: 'saku', name: 'さく', role: '理科', color: '#ec4899', customImg: 'https://tt-sensei.github.io/navi-character-/assets/web/characters/saku/fullbody/complete.webp' },
+        { id: 'tsuki', name: 'つき', role: '社会', color: '#f97316', customImg: 'https://tt-sensei.github.io/navi-character-/assets/web/characters/tsuki/fullbody/complete.webp' },
+        { id: 'nami', name: 'なみ', role: '探究・総合', color: '#10b981', customImg: 'https://tt-sensei.github.io/navi-character-/assets/web/characters/nami/fullbody/complete.webp' },
+      ],
+      // ナビアン6属性の代表
+      navians: [
+        { id: 'takibin', name: 'タキビン', attr: '火', color: '#EF553F', customImg: 'https://tt-sensei.github.io/navi-character-/assets/web/fantasy/monsters/zako/takibin.webp' },
+        { id: 'tane-hamster', name: 'たねハムスター', attr: '草', color: '#48A85B', customImg: 'https://tt-sensei.github.io/navi-character-/assets/web/fantasy/monsters/zako/tane-hamster.webp' },
+        { id: 'mizutama-kappa', name: 'みずたまカッパ', attr: '水', color: '#3999E8', customImg: 'https://tt-sensei.github.io/navi-character-/assets/web/fantasy/monsters/zako/mizutama-kappa.webp' },
+        { id: 'houkiboshi', name: 'ホウキボシ', attr: '風', color: '#94a3b8', customImg: 'https://tt-sensei.github.io/navi-character-/assets/web/fantasy/monsters/zako/houkiboshi.webp' },
+        { id: 'hikari-butterfly', name: 'ひかりチョウ', attr: '光', color: '#E5B83E', customImg: 'https://tt-sensei.github.io/navi-character-/assets/web/fantasy/monsters/zako/hikari-butterfly.webp' },
+        { id: 'yumekuira', name: 'ユメクイラ', attr: '闇', color: '#493568', customImg: 'https://tt-sensei.github.io/navi-character-/assets/web/fantasy/monsters/zako/yumekuira.webp' },
+      ],
+      illustCategory: '表彰',
+      // ユーザーが取り込んだマイイラスト（localStorage保存対応）
+      myIllusts: [],
+    };
+
+    const MY_ILLUST_STORAGE_KEY = 'tt_sensei_my_illusts_v1';
+
+    const escapeHtml = v => String(v ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+
+    function loadMyIllusts() {
+      try {
+        const raw = localStorage.getItem(MY_ILLUST_STORAGE_KEY);
+        if (raw) state.myIllusts = JSON.parse(raw);
+      } catch (e) { console.warn('マイイラスト読込エラー:', e); }
+    }
+
+    function saveMyIllusts() {
+      try {
+        localStorage.setItem(MY_ILLUST_STORAGE_KEY, JSON.stringify(state.myIllusts));
+      } catch (e) {
+        showToast('保存容量の上限に近づいています。不要なマイイラストを削除してください。');
+      }
+    }
+
+    /* =========================================================================
+       Undo（元に戻す）履歴管理
+       ========================================================================= */
+    function pushHistory() {
+      const snapshot = JSON.stringify({
+        orientation: state.orientation,
+        writingDir: state.writingDir,
+        template: state.template,
+        paperBg: state.paperBg,
+        frameColor: state.frameColor,
+        items: state.items
+      });
+      if (state.history.length > 0 && state.history[state.history.length - 1] === snapshot) return;
+      state.history.push(snapshot);
+      if (state.history.length > 25) state.history.shift();
+      updateUndoButton();
+    }
+
+    function performUndo() {
+      if (state.history.length === 0) return;
+      const prev = JSON.parse(state.history.pop());
+      state.orientation = prev.orientation;
+      state.writingDir = prev.writingDir;
+      state.template = prev.template;
+      state.paperBg = prev.paperBg;
+      state.frameColor = prev.frameColor;
+      state.items = prev.items;
+      state.selectedItemId = null;
+      updateHeaderButtons();
+      renderAll();
+      updateUndoButton();
+      showToast('直前の状態に戻しました');
+    }
+
+    function updateUndoButton() {
+      const btn = document.getElementById('btn-undo');
+      btn.disabled = state.history.length === 0;
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('opacity-0');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('opacity-0'), 2600);
+    }
+
+    /* =========================================================================
+       内蔵SVGイラスト素材（25種類・カテゴリ別）
+       ========================================================================= */
+    const INK = '#4a2e22';
+    const P = (d, f, x = '') => `<path d="${d}" fill="${f}" ${x}/>`;
+    const C = (x, y, r, f, a = '') => `<circle cx="${x}" cy="${y}" r="${r}" fill="${f}" ${a}/>`;
+    const E = (x, y, rx, ry, f, a = '') => `<ellipse cx="${x}" cy="${y}" rx="${rx}" ry="${ry}" fill="${f}" ${a}/>`;
+    const L = (d, c, sw, a = '') => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${sw}" ${a}/>`;
+    const NS = 'stroke="none"';
+    const HI = d => L(d, '#fff', 4, 'opacity=".75"');
+    const spin = (n, s, cx = 50, cy = 50, off = 0) => Array.from({ length: n }, (_, i) => `<g transform="rotate(${off + i * 360 / n} ${cx} ${cy})">${s}</g>`).join('');
+    const star = (x, y, r, f = '#ffd23f', a = '') => P('M' + Array.from({ length: 10 }, (_, i) => { const t = Math.PI * (i / 5 - .5), q = i % 2 ? r * .48 : r; return `${(x + q * Math.cos(t)).toFixed(1)} ${(y + q * Math.sin(t)).toFixed(1)}`; }).join('L') + 'Z', f, a);
+    const spark = (x, y, r, f = '#ffc93c') => P(`M${x} ${y - r}Q${x} ${y} ${x + r} ${y}Q${x} ${y} ${x} ${y + r}Q${x} ${y} ${x - r} ${y}Q${x} ${y} ${x} ${y - r}Z`, f, NS);
+    const art = (body, vb = '0 0 100 100') => `<svg viewBox="${vb}"><g stroke="${INK}" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round">${body}</g></svg>`;
+    const medal = (r1, r2, main, dark, light) => P('M24 6h18l15 40-17 7Z', r1) + P('M76 6H58L43 46l17 7Z', r2) + spin(16, C(50, 39, 6, dark), 50, 64) + C(50, 64, 24, main) + C(50, 64, 17, light) + star(50, 65, 12, main) + HI('M36 58q4-10 14-11');
+    const eyes = (y, dx = 11) => [50 - dx, 50 + dx].map(x => E(x, y, 3.8, 4.8, INK, NS) + C(x + 1.3, y - 1.8, 1.5, '#fff', NS)).join('');
+    const cheeks = y => E(29, y, 6, 3.5, '#ff8fa3', NS + ' opacity=".7"') + E(71, y, 6, 3.5, '#ff8fa3', NS + ' opacity=".7"');
+    const mouth = y => L(`M44 ${y}q3 4 6 0q3 4 6 0`, INK, 2.2);
+    const petal = (f, v) => P('M50 50C34 38 32 18 43 10L50 17L57 10C68 18 66 38 50 50Z', f) + L('M50 45V28', v, 2);
+    const blossom = spin(5, petal('#ffb7d0', '#f4729f')) + C(50, 50, 8, '#ffe066') + spin(5, C(50, 39, 2.2, '#e0527f', NS), 50, 50, 36);
+    const leaf = 'M50 6L58 28L71 20L68 42L90 34L81 52L94 60L66 68L70 78L53 73V94H47V73L30 78L34 68L6 60L19 52L10 34L32 42L29 20L42 28Z';
+
+    const ILLUSTRATIONS = [
+      ['trophy','表彰','トロフィー', P('M28 22H13c0 17 9 25 22 26M72 22h15c0 17-9 25-22 26', 'none', 'stroke-width="6"') + P('M26 13h48v24c0 17-11 27-24 27S26 54 26 37Z', '#ffcc33') + P('M62 15v24c0 11-5 19-12 23c14 0 22-10 22-25V15Z', '#f0a215', NS) + P('M44 63h12l3 14H41Z', '#f0a215') + P('M30 77h40v14H30Z', '#8a4b2a') + P('M39 81h22v6H39Z', '#ffe08a') + star(50, 34, 12, '#fff3b0') + HI('M33 20v16q1 8 6 13') + spark(86, 9, 8)],
+      ['medal-gold','表彰','金メダル', medal('#ef4b5f', '#c92f48', '#ffc62e', '#eea512', '#ffe27a')],
+      ['medal-silver','表彰','銀メダル', medal('#4a90e2', '#2f6cc4', '#cbd6e2', '#9fb0c4', '#f1f6fb')],
+      ['laurel','表彰','月桂樹', (() => { const side = L('M46 88C20 82 8 54 22 18', '#8a5a22', 3) + [[22,22,-10],[17,36,-30],[18,51,-48],[25,65,-65],[36,77,-80]].map(([x,y,r]) => `<g transform="translate(${x} ${y}) rotate(${r})">${E(-7, -3, 5, 10, '#67b84a', 'transform="rotate(-35 -7 -3)"')}${E(8, -5, 4, 9, '#9ad45c', 'transform="rotate(35 8 -5)"')}</g>`).join(''); return side + `<g transform="matrix(-1 0 0 1 100 0)">${side}</g>` + P('M50 86l-16 10 3-10-5-5Zm0 0l16 10-3-10 5-5Z', '#ef4b5f') + C(50, 86, 5, '#ffc62e') + star(50, 46, 17); })()],
+      ['crown','表彰','王冠', P('M14 74L9 30L32 48L50 18L68 48L91 30L86 74Z', '#ffcc33') + P('M50 18L68 48L91 30L86 74H50Z', '#f5ae1b', NS) + P('M14 70h72v14H14Z', '#ffe27a') + [[9,28],[50,16],[91,28]].map(([x,y]) => C(x, y, 6, '#ff5d73')).join('') + E(50, 58, 8, 11, '#4aa8ff') + C(28, 63, 5, '#4fd08a') + C(72, 63, 5, '#4fd08a') + HI('M19 45l3 20')],
+      ['stars','表彰','星・キラキラ', star(43, 46, 34) + HI('M33 35l6-2 4-9') + star(77, 72, 17, '#ff8fab') + star(79, 22, 12, '#6ec6ff') + spark(19, 82, 11) + spark(56, 87, 6)],
+      ['bouquet','自然・季節','花束', L('M36 48L52 86M64 48L48 86M50 40v46', '#4e9a3a', 4) + [[31,34,'#ff6b81'],[69,34,'#ffb02e'],[50,24,'#b77bea']].map(([x,y,f]) => spin(6, C(x, y - 10, 8, f), x, y) + C(x, y, 7, '#fff2a8')).join('') + P('M20 46Q50 58 80 46L56 94H44Z', '#ffd9e6') + P('M50 72L32 63v18Zm0 0l18-9v18Z', '#ef4b7a') + C(50, 72, 5, '#ff8fab')],
+      ['sakura','自然・季節','桜', blossom],
+      ['sunflower','自然・季節','ひまわり', spin(12, E(50, 17, 7.5, 16, '#ffb000'), 50, 50, 15) + spin(12, E(50, 21, 7, 15, '#ffd83d')) + C(50, 50, 20, '#8a4f24') + spin(8, C(50, 38, 2, '#e0a15a', NS)) + spin(5, C(50, 45, 2, '#e0a15a', NS)) + HI('M38 45q3-8 10-9')],
+      ['maple','自然・季節','紅葉', P(leaf, '#f26a2e') + P('M50 6L58 28L71 20L68 42L90 34L81 52L94 60L66 68L70 78L53 73H50Z', '#d9431f', NS) + L('M50 78V30M50 62L26 44M50 62l24-18', '#ffd08a', 2.5)],
+      ['snow','自然・季節','雪の結晶', spin(6, L('M50 50V8M50 22l-10-9M50 22l10-9M50 36l-8-7M50 36l8-7', '#2f8fd8', 5)) + P('M50 36l12 7v14l-12 7-12-7V43Z', '#bfe9ff') + C(50, 50, 4, '#fff')],
+      ['rainbow','自然・季節','虹・雲', ['#ff5d6c','#ffa23a','#ffd93d','#5ccb6e','#47a6ff','#9a72e8'].map((c, i) => L(`M${10 + i * 6} 70a${40 - i * 6} ${40 - i * 6} 0 0 1 ${80 - i * 12} 0`, c, 6.5)).join('') + [0, 58].map(x => `<g transform="translate(${x} 0)">${P('M9 82a10 10 0 0 1 4-19a12 12 0 0 1 21 1a10 10 0 0 1-2 18Z', '#fff')}</g>`).join('') + spark(50, 62, 9)],
+      ['soccer','スポーツ・音楽','サッカー', C(50, 50, 40, '#fff') + P('M50 34l15 11-6 18H41l-6-18Z', INK) + L('M50 34V11M65 45l23-7M59 63l14 20M41 63L27 83M35 45l-23-7', INK, 2.6) + spin(5, P('M40 13q10-6 20 0l-10 8Z', INK)) + HI('M22 34q7-13 19-17')],
+      ['baseball','スポーツ・音楽','野球', C(50, 50, 40, '#fffaf0') + L('M24 20q26 30 0 60M76 20q-26 30 0 60', '#e23b4e', 3) + L('M27 26l10-4M35 39l10-2M36 54h10M32 68l10 5M73 26l-10-4M65 39l-10-2M64 54H54M68 68l-10 5', '#e23b4e', 2.5) + HI('M42 16q9-3 18 1')],
+      ['runner','スポーツ・音楽','走る人', L('M50 62L34 72L20 66M52 60l18 9l-6 19', INK, 11) + L('M54 40L38 36L30 48M56 40l14 12l14-7', '#ffc59a', 8) + P('M50 32l16 8-10 26-16-7Z', '#2f9be8') + C(65, 21, 13, '#ffd2ad') + P('M52 20q2-15 17-12q10 3 9 12q-13-7-26 0Z', '#6b3f26') + C(70, 23, 2, INK, NS) + L('M8 34h18M5 46h14M10 80h14', '#8fd0ff', 3.5)],
+      ['notes','スポーツ・音楽','音符', P('M34 24l46-12v14L34 38Z', '#ff5d8f') + L('M36 34v40M78 22v40', INK, 5) + E(26, 76, 13, 10, '#ff5d8f') + E(68, 64, 13, 10, '#7b6cf0') + spark(16, 24, 10) + spark(88, 84, 8, '#47c6ff')],
+      ['piano','スポーツ・音楽','鍵盤', P('M8 24h84v58H8Z', '#8a4b2a') + P('M14 34h72v42H14Z', '#fff') + L('M26 34v42M38 34v42M50 34v42M62 34v42M74 34v42', INK, 2) + [22,34,58,70,82].map(x => P(`M${x} 34h8v25h-8Z`, INK)).join('') + spark(84, 14, 9)],
+      ['ribbon','スポーツ・音楽','リボン', P('M4 22h28v30H4l9-15ZM116 22H88v30h28l-9-15Z', '#c92f48') + P('M20 44l12 8v-12ZM100 44l-12 8v-12Z', '#8f1f33') + P('M20 10q40-7 80 0v34q-40-7-80 0Z', '#ef4b5f') + L('M25 16q35-5 70 0M25 37q35-5 70 0', '#ffd86b', 2) + star(60, 25, 10), '0 0 120 60'],
+      ['book','勉強・動物','読書の本', P('M6 28q24-9 44 5q20-14 44-5v54q-24-7-44 4q-20-11-44-4Z', '#3f7fd6') + P('M12 23q22-7 38 7v49q-18-11-38-6ZM88 23q-22-7-38 7v49q18-11 38-6Z', '#fffaf0') + L('M20 37q11-2 22 4M20 48q11-2 22 4M20 59q11-2 22 4M80 37q-11-2-22 4M80 48q-11-2-22 4M80 59q-11-2-22 4', '#c9a878', 2.2) + P('M62 24v26l5-5 5 4V22Z', '#ef4b5f') + spark(50, 12, 9)],
+      ['pencil','勉強・動物','鉛筆', `<g transform="rotate(-38 50 50)">${P('M20 38h54v24H20Z', '#ffd23f')}${P('M20 54h54v8H20Z', '#f0a215', NS)}${P('M74 38l22 12-22 12Z', '#f7d3a3')}${P('M88 46l8 4-8 4Z', INK)}${P('M10 38h10v24H10q-6 0-6-6V44q0-6 6-6Z', '#ff8fab')}${P('M20 38h8v24h-8Z', '#cbd6e2')}${HI('M32 44h36')}</g>` + spark(22, 20, 9)],
+      ['hanamaru','勉強・動物','花丸', L('M50 51c4-1 6 4 2 7c-6 4-13-2-11-9c3-10 17-11 22-2c6 12-6 24-18 21c-15-4-18-24-6-33c5-4 11-5 16-4', '#f0303f', 4.5) + L('M50 20q11-15 19 2q19-3 14 15q16 9 1 20q8 18-12 19q-3 18-21 9q-14 13-23-4q-19 2-15-17q-17-9-2-21q-7-18 13-19q5-17 26-4', '#f0303f', 5)],
+      ['rabbit','勉強・動物','うさぎ', [35, 65].map(x => E(x, 26, 10, 23, '#fff') + E(x, 28, 4.5, 16, '#ffc2d1', NS)).join('') + E(50, 66, 35, 28, '#fff') + eyes(63, 13) + cheeks(73) + E(50, 71, 3.5, 2.5, '#ff7a93') + mouth(76)],
+      ['bear','勉強・動物','くま', [23, 77].map(x => C(x, 27, 14, '#c9823f') + C(x, 27, 7, '#f6c99a', NS)).join('') + E(50, 57, 38, 35, '#d9944d') + E(50, 69, 18, 14, '#ffe8c9') + eyes(52, 15) + cheeks(66) + E(50, 63, 6, 4, INK) + mouth(72)],
+      ['cat','勉強・動物','ねこ', P('M16 52L18 10l26 20ZM84 52L82 10L56 30Z', '#ffc14d') + P('M22 34l1-15 12 10ZM78 34l-1-15-12 10Z', '#ffb3c1', NS) + E(50, 59, 39, 32, '#ffc14d') + L('M42 29l2 10M50 28v13M58 29l-2 10', '#e08a1e', 4) + E(50, 71, 18, 13, '#fff6e6', NS) + eyes(58, 16) + cheeks(70) + P('M46 66h8l-4 4Z', '#ff7a93') + mouth(74) + L('M5 62l17 3M6 76l17-4M95 62l-17 3M94 76l-17-4', INK, 1.8)],
+      ['cracker','表彰','クラッカー', P('M10 92L32 40l30 30Z', '#ff5d8f') + P('M25 57l21 20-10 4-16-15ZM16 77l8 9-9 4Z', '#ffd23f', NS) + E(47, 55, 8, 22, '#8a2846', 'transform="rotate(-45 47 55)"') + L('M50 44q-2-14 8-16t6-18M60 52q10-10 18-2t16-4', '#47a6ff', 4) + star(78, 24, 9) + star(86, 70, 7, '#5ccb6e') + C(34, 16, 4, '#ff5d8f') + C(64, 36, 4, '#ffa23a') + spark(84, 46, 8, '#9a72e8')],
+      ['bird','勉強・動物','青い鳥', P('M28 62L5 52l6 17-7 12 28-4Z', '#2f8fd8') + P('M18 62c0-18 17-26 34-20c2-32 44-30 40 2c2 26-16 40-39 40S18 76 18 62Z', '#55c2f5') + P('M42 72q16 14 36 2q-8 10-24 9Z', '#e8f8ff', NS) + P('M34 58q20-6 30 10q-18 12-30-10Z', '#2f9be8') + C(73, 38, 4.5, INK, NS) + C(75, 36, 1.6, '#fff', NS) + E(77, 49, 6, 3.5, '#ff8fa3', NS) + P('M88 38l11 6-11 6Z', '#ffb02e') + L('M46 84v10M62 83v11', '#d9822b', 4)],
+    ].map(([id, cat, name, body, vb]) => ({ id, cat, name, svg: art(body, vb) }));
+
+    // 実用的な賞状文例集（10種）
+    const TEXT_TEMPLATES = [
+      { title: 'がんばり賞', body: 'あなたは 毎日の学習や生活に\nあきらめず コツコツと取り組みました\nそのすばらしい努力をたたえ ここに表彰します' },
+      { title: '読書たくさん賞', body: 'あなたは たくさんの本と出会い\n心ゆたかに 読書を楽しみました\nこれからも素敵な本の世界を広げてください\nここに そのがんばりを表彰します' },
+      { title: 'あいさつ名人賞', body: 'あなたは 毎朝 明るく元気なあいさつで\nクラスのみんなを笑顔にしてくれました\nそのすばらしい姿に感謝し ここに表彰します' },
+      { title: '運動会・マラソンがんばり賞', body: 'あなたは 目標に向かって練習を重ね\n本番でも力いっぱい走りぬきました\nそのねばり強いがんばりをたたえ 表彰します' },
+      { title: '音楽・合唱がんばり賞', body: 'あなたは 友だちと心を合わせ\n美しい歌声と演奏を とどけてくれました\nそのすばらしい表現力をたたえ 表彰します' },
+      { title: '漢字マスター賞', body: 'あなたは 毎日の漢字練習に\nていねいに取り組み 立派な成績をおさめました\nその努力をたたえ ここに表彰します' },
+      { title: '計算マスター賞', body: 'あなたは 算数の計算問題に意欲的に挑戦し\n正確で速い計算力を身につけました\nその努力をたたえ ここに表彰します' },
+      { title: '係活動ありがとう賞', body: 'あなたは みんなのために\n自分の係の仕事を 責任をもって\n毎日ていねいにやりとげました\n感謝の気持ちをこめて 表彰します' },
+      { title: '親切・やさしさ賞', body: 'あなたは いつも友だちの気持ちを考え\n困っている人に そっと手を差し伸べてくれました\nそのあたたかい心に感謝し ここに表彰します' },
+      { title: '卒業・修了記念', body: 'あなたは この一年間\n心も体も大きく成長し 立派に学びを修めました\nこれからのさらなる活躍を願い ここに表彰します' },
+    ];
+
+    // ナビキャラ・ナビアン用プレースホルダーSVG
+    function getCharSVG(charObj, isNavian = false) {
+      const c = charObj.color;
+      if (isNavian) {
+        return `<svg viewBox="0 0 120 120">
+          <circle cx="60" cy="62" r="40" fill="${c}" opacity="0.16"/>
+          <polygon points="34,38 46,18 54,40" fill="${c}"/>
+          <polygon points="86,38 74,18 66,40" fill="${c}"/>
+          <ellipse cx="60" cy="64" rx="30" ry="26" fill="${c}" stroke="#1e293b" stroke-width="2.5"/>
+          <circle cx="48" cy="58" r="4.5" fill="#fff"/><circle cx="49" cy="58" r="2.2" fill="#1e293b"/>
+          <circle cx="72" cy="58" r="4.5" fill="#fff"/><circle cx="73" cy="58" r="2.2" fill="#1e293b"/>
+          <path d="M54 70 Q60 75 66 70" fill="none" stroke="#fff" stroke-width="2.5" stroke-linecap="round"/>
+          <rect x="20" y="95" width="80" height="18" rx="9" fill="#1e293b" opacity="0.8"/>
+          <text x="60" y="108" text-anchor="middle" fill="#fff" font-size="10" font-weight="bold">${charObj.name}</text>
+        </svg>`;
+      }
+      return `<svg viewBox="0 0 120 120">
+        <circle cx="60" cy="60" r="46" fill="${c}" opacity="0.14"/>
+        <path d="M36 44 C36 22 84 22 84 44" fill="${charObj.hair || '#451a03'}"/>
+        <circle cx="60" cy="48" r="21" fill="#fde68a" stroke="#1e293b" stroke-width="2.5"/>
+        <path d="M36 94 C36 74 84 74 84 94" fill="${c}" stroke="#1e293b" stroke-width="2.5"/>
+        <circle cx="52" cy="46" r="3" fill="#1e293b"/><circle cx="68" cy="46" r="3" fill="#1e293b"/>
+        <path d="M54 56 Q60 61 66 56" fill="none" stroke="#1e293b" stroke-width="2.2" stroke-linecap="round"/>
+        <rect x="22" y="95" width="76" height="18" rx="9" fill="${c}"/>
+        <text x="60" y="108" text-anchor="middle" fill="#fff" font-size="10" font-weight="bold">${charObj.name}</text>
+      </svg>`;
+    }
+
+    /* =========================================================================
+       テンプレート背景SVG（すべて10mm余白=28.35pxの内側に美しく収まる）
+       ========================================================================= */
+    function renderTemplateBackground() {
+      const layer = document.getElementById('template-layer');
+      const dim = state.orientation === 'landscape' ? A4_LANDSCAPE : A4_PORTRAIT;
+      const w = dim.w, h = dim.h;
+      const fc = state.frameColor;
+      const m = 34;
+
+      let svg = '';
+      const inner = id => ILLUSTRATIONS.find(i => i.id === id).svg.replace(/^<svg[^>]*>|<\/svg>$/g, '');
+      const put = (id, x, y, s, r = 0) => `<g transform="translate(${x} ${y}) rotate(${r}) scale(${s / 100}) translate(-50 -50)">${inner(id)}</g>`;
+      const rect = (o, c, sw, a = '') => `<rect x="${m + o}" y="${m + o}" width="${w - (m + o) * 2}" height="${h - (m + o) * 2}" fill="none" stroke="${c}" stroke-width="${sw}" ${a}/>`;
+      const corners = s => [[m, m, 1, 1], [w - m, m, -1, 1], [m, h - m, 1, -1], [w - m, h - m, -1, -1]].map(([x, y, a, b]) => `<g transform="translate(${x} ${y}) scale(${a} ${b})">${s}</g>`).join('');
+      // 四辺に等間隔で模様を置く（角は避ける）
+      const along = (o, gap, fn, skip = 70) => {
+        let out = '';
+        [[w, y => [y, m + o]], [w, y => [y, h - m - o]], [h, y => [m + o, y]], [h, y => [w - m - o, y]]].forEach(([len, pos]) => {
+          const span = len - (m + skip) * 2, n = Math.floor(span / gap);
+          for (let i = 0; i <= n; i++) out += fn(...pos(m + skip + span * i / n), i);
+        });
+        return out;
+      };
+      const wrap = body => `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg">${body}</svg>`;
+
+      if (state.template === 'traditional') {
+        const curl = L('M14 62V26Q14 14 26 14H62M62 14c16 0 16 20 3 19c-8-1-7-11 0-10M14 62c0 16 20 16 19 3c-1-8-11-7-10 0', fc, 2.6, 'stroke-linecap="round"');
+        const flower = spin(8, E(31, 22, 3.6, 8, fc), 31, 31) + C(31, 31, 6, state.paperBg) + C(31, 31, 3, fc);
+        svg = wrap(rect(-6, fc, 1.2) + rect(0, fc, 6) + rect(9, fc, 1) + rect(19, fc, 1) + along(14, 18, (x, y) => `<path d="M${x} ${y - 4}l4 4-4 4-4-4Z" fill="${fc}"/>`, 66) + corners(`<rect x="3" y="3" width="50" height="50" fill="${state.paperBg}"/>` + curl + flower));
+      } else if (state.template === 'modern') {
+        const fan = [16, 28, 40].map((r, i) => L(`M${r} 0A${r} ${r} 0 0 1 0 ${r}`, i % 2 ? fc : '#1e3a5f', 3)).join('') + P('M0 0H9A9 9 0 0 1 0 9Z', fc) + L('M46 10H120M10 46V120', fc, 1.5) + L('M46 16H86M16 46V86', '#1e3a5f', 3) + P('M126 6l4 4-4 4-4-4ZM10 122l4 4-4 4-4-4Z', fc);
+        svg = wrap(rect(-7, '#1e3a5f', 7) + rect(1, fc, 1.2) + corners(fan));
+      } else if (state.template === 'pop') {
+        const cs = ['#ff5d8f', '#ffc62e', '#47a6ff', '#5ccb6e', '#9a72e8'];
+        const n = Math.round((w - m * 2) / 34), step = (w - m * 2) / n;
+        const flags = Array.from({ length: n }, (_, i) => `<path d="M${m + i * step + 4} ${m}h${step - 8}l${-(step - 8) / 2} 22Z" fill="${cs[i % 5]}"/>`).join('');
+        const confetti = along(2, 30, (x, y, i) => y < h / 6 && x > m + 8 && x < w - m - 8 ? '' : i % 3 ? C(x, y, 3.5, cs[i % 5]) : star(x, y, 8, cs[(i + 1) % 5]), 50);
+        svg = wrap(rect(-8, fc, 3, 'rx="22" stroke-dasharray="2 9" stroke-linecap="round"') + L(`M${m} ${m}H${w - m}`, INK, 1.5) + flags + confetti + put('cracker', m + 22, h - m - 22, 62) + put('cracker', w - m - 22, h - m - 22, 62, -90) + put('stars', m + 14, m + 36, 44) + put('stars', w - m - 14, m + 36, 44, 20));
+      } else if (state.template === 'navichara') {
+        svg = wrap(rect(-4, fc, 9, 'rx="24"') + rect(-4, '#fff', 1.6, 'rx="24" stroke-dasharray="7 7"') + rect(8, fc, 1.2, 'rx="16"') + along(-4, 110, (x, y, i) => C(x, y, 9, '#fff', `stroke="${fc}" stroke-width="1.5"`) + star(x, y, 6, i % 2 ? '#ff8fab' : '#ffc62e')) + put('pencil', m + 20, m + 20, 58) + put('rainbow', w - m - 24, m + 16, 64) + put('book', m + 24, h - m - 16, 62, -8) + put('bird', w - m - 22, h - m - 20, 60));
+      } else if (state.template === 'navian') {
+        const sky = L('M10 70L22 36L48 26L74 10', fc, 1.2) + [[10, 70, 6], [22, 36, 10], [48, 26, 5], [74, 10, 8]].map(([x, y, r]) => star(x, y, r, '#ffc62e', `stroke="${fc}" stroke-width="1"`)).join('') + spark(44, 50, 8, fc);
+        svg = wrap(rect(-6, fc, 5, 'rx="18"') + rect(3, '#f59e0b', 1.5, 'rx="12"') + along(10, 42, (x, y, i) => i % 2 ? spark(x, y, 6, '#f59e0b') : C(x, y, 1.8, fc), 92) + corners(sky));
+      } else if (state.template === 'season') {
+        const sMap = { spring: ['sakura', '#ffb7d0', '#f4729f'], summer: ['sunflower', '#ffd83d', '#4e9a3a'], autumn: ['maple', '#f59e42', '#c2551c'], winter: ['snow', '#a9dcf7', '#2f8fd8'] };
+        const [id, c1, c2] = sMap[state.season] || sMap.spring;
+        const cluster = L('M4 112Q8 40 40 18T124 6', '#8a5a36', 3, 'stroke-linecap="round"') + [[62, 12], [14, 70], [98, 4]].map(([x, y], i) => E(x, y + 9, 5, 11, i % 2 ? c1 : '#8cc665', `transform="rotate(${40 + i * 60} ${x} ${y + 9})"`)).join('') + put(id, 26, 28, 58) + put(id, 70, 16, 34, 20) + put(id, 13, 68, 30, -25) + put(id, 116, 10, 20, 40) + put(id, 8, 106, 18, 10);
+        const g = (x, y, a) => `<g transform="translate(${x} ${y}) scale(${a})">${cluster}</g>`;
+        const small = put(id, w - m - 8, m + 8, 34, 15) + put(id, m + 8, h - m - 8, 34, -15);
+        svg = wrap(rect(-4, c2, 3, 'rx="18"') + rect(5, c1, 2, 'rx="12"') + along(1, 64, (x, y, i) => i % 2 ? C(x, y, 3, c1) : put(id, x, y, 13, i * 37), 135) + g(m, m, 1) + g(w - m, h - m, -1) + small);
+      }
+
+      // 朱印（ハンコ）：縦書き時は左下、横書き時は右下
+      if (state.showStamp) {
+        const sx = state.writingDir === 'vertical' ? 84 : w - 122;
+        const sy = h - 122;
+        const chars = (state.stampText || '担任之印').slice(0, 4).split('');
+        svg += `<svg width="${w}" height="${h}" viewBox="0 0 ${w} ${h}" style="position:absolute;inset:0;pointer-events:none;">
+          <g transform="translate(${sx},${sy})" opacity="0.82">
+            <rect x="0" y="0" width="42" height="42" rx="4" fill="none" stroke="#dc2626" stroke-width="2.4"/>
+            <text x="30" y="18" text-anchor="middle" fill="#dc2626" font-size="13.5" font-weight="bold" font-family="YuMincho, Hiragino Mincho ProN, serif">${chars[0] || ''}</text>
+            <text x="30" y="34" text-anchor="middle" fill="#dc2626" font-size="13.5" font-weight="bold" font-family="YuMincho, Hiragino Mincho ProN, serif">${chars[1] || ''}</text>
+            <text x="12" y="18" text-anchor="middle" fill="#dc2626" font-size="13.5" font-weight="bold" font-family="YuMincho, Hiragino Mincho ProN, serif">${chars[2] || ''}</text>
+            <text x="12" y="34" text-anchor="middle" fill="#dc2626" font-size="13.5" font-weight="bold" font-family="YuMincho, Hiragino Mincho ProN, serif">${chars[3] || ''}</text>
+          </g>
+        </svg>`;
+      }
+
+      layer.innerHTML = svg;
+    }
+
+    /* =========================================================================
+       初期要素＆4パターン完全対応「美しく整列」（A4横/縦 × 横書き/縦書き）
+       ========================================================================= */
+    function initDefaultItems() {
+      const today = new Date();
+      const dateStr = `令和${today.getFullYear() - 2018}年${today.getMonth() + 1}月${today.getDate()}日`;
+
+      state.items = [
+        {
+          id: 'txt-title', type: 'text', role: 'title',
+          text: '表 彰 状',
+          x: 0, y: 0, w: 360, h: 60, rot: 0,
+          fontSize: 42, fontFamily: 'var(--font-mincho)', color: '#1e293b',
+          bold: true, align: 'center', vertical: false, letterSpacing: 12, lineHeight: 1.25
+        },
+        {
+          id: 'txt-award', type: 'text', role: 'award',
+          text: '{{賞の名前}}',
+          defaultText: '読書たくさん賞',
+          x: 0, y: 0, w: 420, h: 44, rot: 0,
+          fontSize: 25, fontFamily: 'var(--font-maru)', color: '#b45309',
+          bold: true, align: 'center', vertical: false, letterSpacing: 4, lineHeight: 1.3
+        },
+        {
+          id: 'txt-name', type: 'text', role: 'name',
+          text: '{{氏名}} {{敬称}}',
+          defaultText: '佐藤 花子 さん',
+          x: 0, y: 0, w: 460, h: 58, rot: 0,
+          fontSize: 34, fontFamily: 'var(--font-mincho)', color: '#0f172a',
+          bold: true, align: 'center', vertical: false, letterSpacing: 4, lineHeight: 1.3
+        },
+        {
+          id: 'txt-body', type: 'text', role: 'body',
+          text: '{{本文}}',
+          defaultText: 'あなたは たくさんの本と出会い\n心ゆたかに 読書を楽しみました\nそのすばらしい努力をたたえ ここに表彰します',
+          x: 0, y: 0, w: 580, h: 120, rot: 0,
+          fontSize: 19, fontFamily: 'var(--font-serif)', color: '#1e293b',
+          bold: false, align: 'center', vertical: false, letterSpacing: 1, lineHeight: 1.8
+        },
+        {
+          id: 'txt-date', type: 'text', role: 'date',
+          text: '{{日付}}',
+          defaultText: dateStr,
+          x: 0, y: 0, w: 360, h: 34, rot: 0,
+          fontSize: 16, fontFamily: 'var(--font-serif)', color: '#334155',
+          bold: false, align: 'center', vertical: false, letterSpacing: 2, lineHeight: 1.4
+        },
+        {
+          id: 'txt-issuer', type: 'text', role: 'issuer',
+          text: 'TT-sensei 小学校 3年1組\n担任 田中 健太',
+          x: 0, y: 0, w: 380, h: 60, rot: 0,
+          fontSize: 18, fontFamily: 'var(--font-mincho)', color: '#0f172a',
+          bold: true, align: 'center', vertical: false, letterSpacing: 2, lineHeight: 1.5
+        },
+        {
+          id: 'ill-init-1', type: 'illust', illustId: 'trophy',
+          x: 84, y: 185, w: 96, h: 96, rot: -5, opacity: 1, flipX: false
+        }
+      ];
+      autoAlignLayout(false);
+    }
+
+    function autoAlignLayout(notify = true) {
+      const dim = state.orientation === 'landscape' ? A4_LANDSCAPE : A4_PORTRAIT;
+      const isLand = state.orientation === 'landscape';
+      const isVert = state.writingDir === 'vertical';
+      const safeW = dim.w - SAFE_PAD * 2;
+      const safeH = dim.h - SAFE_PAD * 2;
+
+      let layoutMap = {};
+
+      if (!isVert && isLand) {
+        // 1. A4横 × 横書き
+        layoutMap = {
+          title:  { x: (dim.w - 400) / 2, y: 68,  w: 400, h: 58 },
+          award:  { x: (dim.w - 460) / 2, y: 134, w: 460, h: 42 },
+          name:   { x: (dim.w - 520) / 2, y: 192, w: 520, h: 58 },
+          body:   { x: (dim.w - 600) / 2, y: 266, w: 600, h: 128 },
+          date:   { x: (dim.w - 380) / 2, y: 414, w: 380, h: 34 },
+          issuer: { x: (dim.w - 400) / 2, y: 456, w: 400, h: 60 },
+        };
+      } else if (!isVert && !isLand) {
+        // 2. A4縦 × 横書き
+        layoutMap = {
+          title:  { x: (dim.w - 380) / 2, y: 92,  w: 380, h: 66 },
+          award:  { x: (dim.w - 420) / 2, y: 178, w: 420, h: 48 },
+          name:   { x: (dim.w - 440) / 2, y: 256, w: 440, h: 68 },
+          body:   { x: (dim.w - 440) / 2, y: 364, w: 440, h: 184 },
+          date:   { x: (dim.w - 360) / 2, y: 584, w: 360, h: 38 },
+          issuer: { x: (dim.w - 380) / 2, y: 642, w: 380, h: 70 },
+        };
+      } else if (isVert && isLand) {
+        // 3. A4横 × 縦書き（右から左へ：表彰状 → 賞名 → 氏名 → 本文 → 日付 → 授与者）
+        layoutMap = {
+          title:  { x: dim.w - 148, y: 80,  w: 72,  h: safeH - 28 },
+          award:  { x: dim.w - 216, y: 90,  w: 56,  h: safeH - 48 },
+          name:   { x: dim.w - 304, y: 86,  w: 74,  h: safeH - 40 },
+          body:   { x: 264,         y: 86,  w: 254, h: safeH - 40 },
+          date:   { x: 196,         y: 120, w: 48,  h: safeH - 90 },
+          issuer: { x: 96,          y: 120, w: 84,  h: safeH - 90 },
+        };
+      } else {
+        // 4. A4縦 × 縦書き（右から左へ伝統配置）
+        layoutMap = {
+          title:  { x: dim.w - 134, y: 90,  w: 64,  h: safeH - 48 },
+          award:  { x: dim.w - 190, y: 110, w: 48,  h: safeH - 88 },
+          name:   { x: dim.w - 262, y: 100, w: 64,  h: safeH - 68 },
+          body:   { x: 186,         y: 100, w: 140, h: safeH - 68 },
+          date:   { x: 138,         y: 160, w: 40,  h: safeH - 160 },
+          issuer: { x: 74,          y: 160, w: 58,  h: safeH - 160 },
+        };
+      }
+
+      state.items.forEach(item => {
+        if (item.type === 'text' && item.role && layoutMap[item.role]) {
+          const cfg = layoutMap[item.role];
+          item.vertical = isVert;
+          item.x = Math.round(cfg.x);
+          item.y = Math.round(cfg.y);
+          item.w = Math.round(cfg.w);
+          item.h = Math.round(cfg.h);
+          item.rot = 0;
+        } else if (item.type !== 'text') {
+          item.x = Math.max(SAFE_PAD - 8, Math.min(dim.w - SAFE_PAD - item.w + 8, item.x));
+          item.y = Math.max(SAFE_PAD - 8, Math.min(dim.h - SAFE_PAD - item.h + 8, item.y));
+        }
+      });
+
+      renderCanvas();
+      if (notify) showToast(`${isLand ? 'A4横' : 'A4縦'}・${isVert ? '縦書き' : '横書き'}で美しく整列しました`);
+    }
+
+    // 名簿変数の展開
+    function resolveText(item) {
+      let str = item.text || '';
+      const useRoster = !state.singleEditMode && state.roster.length > 0 && state.currentStudentIndex >= 0 && state.roster[state.currentStudentIndex];
+      const student = useRoster ? state.roster[state.currentStudentIndex] : null;
+
+      if (student) {
+        const defAward = state.items.find(i => i.role === 'award')?.defaultText || 'がんばり賞';
+        const defBody  = state.items.find(i => i.role === 'body')?.defaultText || '';
+        const defDate  = state.items.find(i => i.role === 'date')?.defaultText || '';
+
+        str = str
+          .replace(/\{\{氏名\}\}/g, student.name || '〇〇 〇〇')
+          .replace(/\{\{敬称\}\}/g, student.honorific || '')
+          .replace(/\{\{賞の名前\}\}/g, student.award || defAward)
+          .replace(/\{\{本文\}\}/g, student.body || defBody)
+          .replace(/\{\{日付\}\}/g, student.date || defDate);
+      } else {
+        if (str.includes('{{') && item.defaultText) return item.defaultText;
+        str = str
+          .replace(/\{\{氏名\}\}/g, '佐藤 花子')
+          .replace(/\{\{敬称\}\}/g, 'さん')
+          .replace(/\{\{賞の名前\}\}/g, '読書たくさん賞')
+          .replace(/\{\{本文\}\}/g, 'あなたは 毎日の学習をたいへんよくがんばりました\nここに表彰します')
+          .replace(/\{\{日付\}\}/g, '令和8年12月21日');
+      }
+      return str.trim();
+    }
+
+    /* =========================================================================
+       キャンバス描画＋自動枠内フィット（横書き・縦書き両対応のDOM実測縮小）
+       ========================================================================= */
+    function renderCanvas() {
+      const paper = document.getElementById('certificate-paper');
+      const dim = state.orientation === 'landscape' ? A4_LANDSCAPE : A4_PORTRAIT;
+
+      paper.style.width = dim.w + 'px';
+      paper.style.height = dim.h + 'px';
+      paper.style.backgroundColor = state.paperBg;
+      paper.style.transform = `scale(${state.zoom})`;
+      paper.classList.toggle('washi-texture', state.washiTexture);
+
+      // 10mm印刷余白ガイド
+      const guide = document.getElementById('margin-guide');
+      guide.style.display = state.showMarginGuide ? 'block' : 'none';
+      guide.style.top = MARGIN_10MM_PX + 'px';
+      guide.style.left = MARGIN_10MM_PX + 'px';
+      guide.style.right = MARGIN_10MM_PX + 'px';
+      guide.style.bottom = MARGIN_10MM_PX + 'px';
+
+      renderTemplateBackground();
+
+      const layer = document.getElementById('items-layer');
+      layer.innerHTML = '';
+
+      state.items.forEach(item => {
+        if ((item.type === 'navichara' || item.type === 'navian') && state.hideAllChars) return;
+
+        const el = document.createElement('div');
+        el.className = 'canvas-item' + (item.id === state.selectedItemId ? ' selected' : '');
+        el.dataset.id = item.id;
+        el.style.left = item.x + 'px';
+        el.style.top = item.y + 'px';
+        el.style.width = item.w + 'px';
+        el.style.height = item.h + 'px';
+        el.style.transform = `rotate(${item.rot || 0}deg)`;
+        if (item.opacity !== undefined) el.style.opacity = item.opacity;
+
+        if (item.type === 'text') {
+          const textDiv = document.createElement('div');
+          textDiv.className = 'text-content w-full h-full flex items-center justify-center whitespace-pre-wrap break-words p-1 overflow-hidden ' +
+            (item.vertical ? 'writing-vertical' : 'writing-horizontal');
+          textDiv.style.fontSize = item.fontSize + 'px';
+          textDiv.style.fontFamily = item.fontFamily;
+          textDiv.style.color = item.color;
+          textDiv.style.fontWeight = item.bold ? '700' : '400';
+          textDiv.style.textAlign = item.align || 'center';
+          textDiv.style.letterSpacing = (item.letterSpacing || 0) + 'px';
+          textDiv.style.lineHeight = item.lineHeight || 1.4;
+          textDiv.textContent = resolveText(item);
+
+          textDiv.addEventListener('dblclick', (e) => {
+            e.stopPropagation();
+            textDiv.contentEditable = 'true';
+            textDiv.textContent = item.text;
+            textDiv.focus();
+          });
+          textDiv.addEventListener('blur', () => {
+            if (textDiv.contentEditable === 'true') {
+              textDiv.contentEditable = 'false';
+              pushHistory();
+              item.text = textDiv.textContent;
+              if (item.defaultText !== undefined && !item.text.includes('{{')) {
+                item.defaultText = item.text;
+              }
+              renderCanvas();
+              renderRightPanel();
+            }
+          });
+
+          el.appendChild(textDiv);
+          layer.appendChild(el);
+
+          // 自動枠内フィット：長い児童名・本文でも横書き/縦書き問わず絶対に枠からはみ出さない
+          if (state.autoFit) {
+            let fs = item.fontSize;
+            const minFs = 10;
+            // 1行名前などがはみ出さないよう実測ループ
+            let guard = 0;
+            while (fs > minFs && guard < 60 && (textDiv.scrollHeight > el.clientHeight + 1 || textDiv.scrollWidth > el.clientWidth + 1)) {
+              fs -= 1;
+              textDiv.style.fontSize = fs + 'px';
+              guard++;
+            }
+          }
+        } else {
+          const inner = document.createElement('div');
+          inner.className = 'w-full h-full flex items-center justify-center pointer-events-none';
+          inner.style.transform = `scale(${item.flipX ? -1 : 1}, 1)`;
+
+          if (item.type === 'illust') {
+            const found = ILLUSTRATIONS.find(i => i.id === item.illustId);
+            inner.innerHTML = found ? found.svg : '';
+            const svgEl = inner.querySelector('svg');
+            if (svgEl) { svgEl.style.width = '100%'; svgEl.style.height = '100%'; }
+          } else if (item.type === 'custom') {
+            inner.innerHTML = `<img src="${item.src}" class="w-full h-full object-contain" alt="マイイラスト" />`;
+          } else {
+            const list = item.type === 'navichara' ? state.naviChars : state.navians;
+            const charObj = list.find(c => c.id === item.charId);
+            if (charObj && charObj.customImg) {
+              inner.innerHTML = `<img crossorigin="anonymous" src="${charObj.customImg}" class="w-full h-full object-contain" alt="${charObj.name}" />`;
+            } else if (charObj) {
+              inner.innerHTML = getCharSVG(charObj, item.type === 'navian');
+              const svgEl = inner.querySelector('svg');
+              if (svgEl) { svgEl.style.width = '100%'; svgEl.style.height = '100%'; }
+            }
+          }
+          el.appendChild(inner);
+          layer.appendChild(el);
+        }
+
+        // 選択ハンドル（二重防御: data-export-ignore="true"）
+        if (item.id === state.selectedItemId) {
+          ['nw', 'ne', 'sw', 'se', 'rot'].forEach(pos => {
+            const h = document.createElement('div');
+            h.className = `handle handle-${pos}`;
+            h.dataset.handle = pos;
+            h.dataset.exportIgnore = 'true';
+            el.appendChild(h);
+          });
+        }
+
+        el.addEventListener('pointerdown', (e) => startItemInteraction(e, item));
+      });
+    }
+
+    /* =========================================================================
+       ドラッグ・リサイズ・回転＋中央スナップ
+       ========================================================================= */
+    function startItemInteraction(e, item) {
+      if (e.target.contentEditable === 'true') return;
+      e.stopPropagation();
+
+      if (state.selectedItemId !== item.id) {
+        state.selectedItemId = item.id;
+        renderCanvas();
+        renderRightPanel();
+      }
+
+      const handle = e.target.dataset.handle;
+      const startX = e.clientX, startY = e.clientY;
+      const origX = item.x, origY = item.y, origW = item.w, origH = item.h;
+      const dim = state.orientation === 'landscape' ? A4_LANDSCAPE : A4_PORTRAIT;
+      const snapV = document.getElementById('snap-v');
+      const snapH = document.getElementById('snap-h');
+      let moved = false;
+
+      const onMove = (ev) => {
+        if (!moved) { pushHistory(); moved = true; }
+        const dx = (ev.clientX - startX) / state.zoom;
+        const dy = (ev.clientY - startY) / state.zoom;
+
+        if (!handle) {
+          let nx = origX + dx;
+          let ny = origY + dy;
+
+          if (Math.abs(nx + item.w / 2 - dim.w / 2) < 8) {
+            nx = dim.w / 2 - item.w / 2;
+            snapV.style.display = 'block';
+          } else { snapV.style.display = 'none'; }
+
+          if (Math.abs(ny + item.h / 2 - dim.h / 2) < 8) {
+            ny = dim.h / 2 - item.h / 2;
+            snapH.style.display = 'block';
+          } else { snapH.style.display = 'none'; }
+
+          item.x = Math.round(nx);
+          item.y = Math.round(ny);
+        } else if (handle === 'rot') {
+          const rect = document.getElementById('certificate-paper').getBoundingClientRect();
+          const cx = rect.left + (item.x + item.w / 2) * state.zoom;
+          const cy = rect.top + (item.y + item.h / 2) * state.zoom;
+          item.rot = Math.round(Math.atan2(ev.clientY - cy, ev.clientX - cx) * (180 / Math.PI) + 90);
+        } else {
+          const minS = 32;
+          if (handle.includes('e')) item.w = Math.max(minS, Math.round(origW + dx));
+          if (handle.includes('s')) item.h = Math.max(minS, Math.round(origH + dy));
+          if (handle.includes('w')) {
+            const nw = Math.max(minS, Math.round(origW - dx));
+            item.x = origX + (origW - nw); item.w = nw;
+          }
+          if (handle.includes('n')) {
+            const nh = Math.max(minS, Math.round(origH - dy));
+            item.y = origY + (origH - nh); item.h = nh;
+          }
+        }
+        renderCanvas();
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        snapV.style.display = 'none';
+        snapH.style.display = 'none';
+        renderRightPanel();
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    }
+
+    document.getElementById('canvas-viewport').addEventListener('pointerdown', (e) => {
+      if (['canvas-viewport', 'certificate-paper', 'items-layer'].includes(e.target.id)) {
+        state.selectedItemId = null;
+        renderCanvas();
+        renderRightPanel();
+      }
+    });
+
+    /* =========================================================================
+       高機能名簿パーサー（Excel/GoogleスプレッドシートTSV・CSV・1行1名対応）
+       ========================================================================= */
+    function parseCSVLine(line, delimiter) {
+      const res = [];
+      let cur = '', inQuotes = false;
+      for (let i = 0; i < line.length; i++) {
+        const ch = line[i];
+        if (ch === '"') {
+          if (inQuotes && line[i + 1] === '"') { cur += '"'; i++; }
+          else inQuotes = !inQuotes;
+        } else if (ch === delimiter && !inQuotes) {
+          res.push(cur.trim()); cur = '';
+        } else {
+          cur += ch;
+        }
+      }
+      res.push(cur.trim());
+      return res;
+    }
+
+    function parseRoster(raw) {
+      const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      if (!lines.length) return;
+
+      // 区切り文字の自動判別（タブ優先 -> カンマ -> 1行1名）
+      const hasTab = lines.some(l => l.includes('\t'));
+      const hasComma = !hasTab && lines.some(l => l.includes(','));
+      const delimiter = hasTab ? '\t' : (hasComma ? ',' : null);
+      const formatName = hasTab ? 'タブ区切り (Excel/スプレッドシート)' : (hasComma ? 'カンマ区切り (CSV)' : '1行1名リスト');
+
+      let rows = lines.map(l => delimiter ? parseCSVLine(l, delimiter) : [l]);
+
+      // 見出し行の自動スキップ
+      let skippedHeader = false;
+      if (state.rosterSkipHeader && rows.length > 1) {
+        const firstRowStr = rows[0].join(' ');
+        if (/^(番号|出席番号|No\.?|氏名|名前|児童名|生徒名|ふりがな)/i.test(rows[0][0]) || /氏名|児童名|賞の名前|賞名/.test(firstRowStr)) {
+          rows.shift();
+          skippedHeader = true;
+        }
+      }
+
+      // 先頭列が出席番号（数字のみ）か自動判別
+      const hasNumCol = rows.length > 0 && rows[0].length >= 2 && rows.every(r => /^\d+$/.test(r[0]));
+
+      const honorificRegex = /^(さん|くん|ちゃん|どの|殿|様)$/;
+      const parsed = rows.map(cols => {
+        const c = hasNumCol ? cols.slice(1) : cols;
+        const name = c[0] || '児童';
+        let honorific = state.rosterDefaultHonorific;
+        let award = '', body = '', date = '';
+
+        if (c.length === 2) {
+          if (honorificRegex.test(c[1])) honorific = c[1];
+          else award = c[1];
+        } else if (c.length >= 3) {
+          if (honorificRegex.test(c[1])) {
+            honorific = c[1];
+            award = c[2] || '';
+            body = (c[3] || '').replace(/\\n/g, '\n');
+            date = c[4] || '';
+          } else {
+            award = c[1] || '';
+            body = (c[2] || '').replace(/\\n/g, '\n');
+            date = c[3] || '';
+          }
+        }
+        return { name, honorific, award, body, date };
+      });
+
+      state.roster = parsed;
+      state.currentStudentIndex = 0;
+      state.singleEditMode = false;
+      state.rosterMeta = `${formatName} / ${parsed.length}人認識` + (hasNumCol ? '（出席番号列を自動スキップ）' : '') + (skippedHeader ? '（見出し行を除外）' : '');
+      renderAll();
+      showToast(`${parsed.length}人分の名簿を読み込みました`);
+    }
+
+    /* =========================================================================
+       左パネル描画
+       ========================================================================= */
+    function renderLeftPanel() {
+      const container = document.getElementById('left-panel-content');
+      const tab = state.activeLeftTab;
+
+      document.getElementById('roster-tab-label').textContent = `名簿 ${state.roster.length}人`;
+
+      document.querySelectorAll('.left-tab').forEach(btn => {
+        const active = btn.dataset.tab === tab;
+        btn.className = `left-tab shrink-0 px-2.5 py-2 rounded-t-lg flex flex-col items-center gap-0.5 text-[10px] font-bold transition border-b-2 ` +
+          (active ? 'bg-white text-teal-700 border-teal-600' : 'text-slate-500 border-transparent hover:text-slate-800 hover:bg-slate-100');
+      });
+
+      if (tab === 'templates') {
+        const tpls = [
+          { id: 'traditional', name: '伝統的な賞状', desc: '格調高い金色の装飾枠', c: '#b8860b', bg: '#fffdf7' },
+          { id: 'modern', name: 'シンプル・モダン', desc: 'ネイビー＆ゴールド二重線', c: '#b8860b', bg: '#ffffff' },
+          { id: 'pop', name: 'ポップ・カラフル', desc: '明るいパステル＆ドット枠', c: '#f43f5e', bg: '#fffbeb' },
+          { id: 'navichara', name: 'ナビキャラシリーズ', desc: '親しみやすいスクール枠', c: '#0d9488', bg: '#f8fafc' },
+          { id: 'navian', name: 'ナビアンシリーズ', desc: '星空＆ファンタジー枠', c: '#7c3aed', bg: '#faf5ff' },
+          { id: 'season', name: '季節限定デザイン', desc: '春夏秋冬の4パターン', c: '#ec4899', bg: '#ffffff' },
+        ];
+        container.innerHTML = `
+          <div class="text-xs font-bold text-slate-700">賞状テンプレート（6種）</div>
+          <div class="space-y-2">
+            ${tpls.map(t => `
+              <button data-tpl="${t.id}" class="tpl-btn w-full text-left p-2.5 rounded-xl border-2 transition flex items-center gap-2.5 ${state.template === t.id ? 'border-teal-600 bg-teal-50/50' : 'border-slate-200 hover:border-teal-300 bg-white'}">
+                <div class="w-9 h-9 rounded-lg border-2 shrink-0" style="border-color:${t.c};background:${t.bg}"></div>
+                <div>
+                  <div class="text-xs font-bold text-slate-800">${t.name}</div>
+                  <div class="text-[10px] text-slate-500">${t.desc}</div>
+                </div>
+              </button>
+            `).join('')}
+          </div>
+          ${state.template === 'season' ? `
+            <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5">
+              <div class="text-[11px] font-bold text-slate-700">季節を選択</div>
+              <div class="grid grid-cols-2 gap-1.5">
+                ${[['spring','🌸 春・桜'],['summer','🌻 夏・ひまわり'],['autumn','🍁 秋・紅葉'],['winter','❄️ 冬・雪']].map(([k,l]) => `
+                  <button data-season="${k}" class="season-btn py-1.5 rounded-lg text-xs font-bold border ${state.season === k ? 'bg-teal-600 text-white border-teal-600' : 'bg-white text-slate-700 border-slate-200'}">${l}</button>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+        `;
+        container.querySelectorAll('.tpl-btn').forEach(b => b.addEventListener('click', () => {
+          pushHistory();
+          const t = tpls.find(x => x.id === b.dataset.tpl);
+          state.template = t.id; state.paperBg = t.bg; state.frameColor = t.c;
+          renderAll();
+          showToast(`「${t.name}」を適用しました`);
+        }));
+        container.querySelectorAll('.season-btn').forEach(b => b.addEventListener('click', () => {
+          state.season = b.dataset.season; renderAll();
+        }));
+
+      } else if (tab === 'characters') {
+        container.innerHTML = `
+          <div class="flex items-center justify-between">
+            <div class="text-xs font-bold text-slate-700">キャラ配置</div>
+            <button id="btn-formal-mode" class="text-[10px] px-2 py-1 rounded-lg font-bold border transition ${state.hideAllChars ? 'bg-amber-100 text-amber-800 border-amber-300' : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'}">
+              ${state.hideAllChars ? 'キャラ再表示' : 'キャラなし正式賞状'}
+            </button>
+          </div>
+          <p class="text-[10px] text-slate-500">クリックで追加。公式画像を使っています。「画像変更」で手元の透過PNGにも差し替えできます。</p>
+
+          <div class="space-y-1.5">
+            <div class="text-[11px] font-bold text-teal-700">● ナビキャラ（6人）</div>
+            <div class="grid grid-cols-2 gap-2">
+              ${state.naviChars.map(c => `
+                <div class="border border-slate-200 rounded-xl p-2 bg-white hover:border-teal-400 transition flex flex-col items-center gap-1">
+                  <button data-add-char="navichara:${c.id}" class="w-14 h-14 flex items-center justify-center hover:scale-105 transition">
+                    ${c.customImg ? `<img crossorigin="anonymous" src="${c.customImg}" class="w-full h-full object-contain"/>` : getCharSVG(c, false)}
+                  </button>
+                  <div class="text-[11px] font-bold text-slate-700">${c.name}</div>
+                  <button data-upload-char="navichara:${c.id}" class="w-full py-1 rounded-md bg-slate-100 hover:bg-teal-50 hover:text-teal-700 text-[10px] font-bold text-slate-600">
+                    ${c.customImg ? '画像変更' : '画像読込'}
+                  </button>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+
+          <div class="space-y-1.5 pt-2 border-t border-slate-200">
+            <div class="text-[11px] font-bold text-purple-700">● ナビアン（6属性）</div>
+            <div class="grid grid-cols-2 gap-2">
+              ${state.navians.map(c => `
+                <div class="border border-slate-200 rounded-xl p-2 bg-white hover:border-purple-400 transition flex flex-col items-center gap-1">
+                  <button data-add-char="navian:${c.id}" class="w-14 h-14 flex items-center justify-center hover:scale-105 transition">
+                    ${c.customImg ? `<img crossorigin="anonymous" src="${c.customImg}" class="w-full h-full object-contain"/>` : getCharSVG(c, true)}
+                  </button>
+                  <div class="text-[11px] font-bold text-slate-700">${c.name}（${c.attr}）</div>
+                  <button data-upload-char="navian:${c.id}" class="w-full py-1 rounded-md bg-slate-100 hover:bg-purple-50 hover:text-purple-700 text-[10px] font-bold text-slate-600">
+                    ${c.customImg ? '画像変更' : '画像読込'}
+                  </button>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+
+        document.getElementById('btn-formal-mode').addEventListener('click', () => {
+          state.hideAllChars = !state.hideAllChars;
+          renderAll();
+          showToast(state.hideAllChars ? 'キャラなしの正式賞状モードにしました' : 'キャラクターを表示しました');
+        });
+        container.querySelectorAll('[data-add-char]').forEach(b => b.addEventListener('click', () => {
+          pushHistory();
+          const [type, charId] = b.dataset.addChar.split(':');
+          state.hideAllChars = false;
+          const dim = state.orientation === 'landscape' ? A4_LANDSCAPE : A4_PORTRAIT;
+          const item = { id: 'char-' + Date.now(), type, charId, x: dim.w - 175, y: dim.h - 175, w: 110, h: 110, rot: 0, opacity: 1, flipX: false };
+          state.items.push(item);
+          state.selectedItemId = item.id;
+          renderAll();
+        }));
+        container.querySelectorAll('[data-upload-char]').forEach(b => b.addEventListener('click', () => {
+          const input = document.getElementById('hidden-png-input');
+          input.dataset.target = b.dataset.uploadChar;
+          input.value = '';
+          input.click();
+        }));
+
+      } else if (tab === 'illustrations') {
+        const cats = ['表彰', '自然・季節', 'スポーツ・音楽', '勉強・動物'];
+        const list = ILLUSTRATIONS.filter(i => i.cat === state.illustCategory);
+        container.innerHTML = `
+          <!-- 生成イラスト取り込みエリア -->
+          <div class="space-y-2 pb-3 border-b border-slate-200">
+            <div class="flex items-center justify-between">
+              <span class="text-xs font-bold text-teal-800">生成イラスト・マイイラスト</span>
+              <span class="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-teal-50 text-teal-700">${state.myIllusts.length}件</span>
+            </div>
+            <div id="illust-drop-zone" class="border-2 border-dashed border-teal-300 hover:border-teal-500 bg-teal-50/40 hover:bg-teal-50 rounded-xl p-3 text-center cursor-pointer transition">
+              <div class="text-teal-700 font-bold text-xs">＋ 生成イラストを取り込む</div>
+              <div class="text-[10px] text-slate-500 mt-0.5">PNG/JPGをドロップまたはクリック<br/>（白背景の自動透過・切り抜き対応）</div>
+            </div>
+
+            ${state.myIllusts.length > 0 ? `
+              <div class="grid grid-cols-3 gap-2 pt-1">
+                ${state.myIllusts.map(mi => `
+                  <div class="relative group border border-slate-200 rounded-xl p-1.5 bg-white hover:border-teal-400 transition">
+                    <button data-add-custom="${mi.id}" class="w-full aspect-square flex items-center justify-center checkerboard-bg rounded-lg overflow-hidden">
+                      <img src="${mi.src}" class="w-full h-full object-contain" alt="マイイラスト" />
+                    </button>
+                    <button data-del-custom="${mi.id}" class="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-rose-500 text-white text-[10px] font-bold opacity-0 group-hover:opacity-100 transition shadow-xs flex items-center justify-center" title="削除">×</button>
+                  </div>
+                `).join('')}
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="text-xs font-bold text-slate-700">内蔵SVGイラスト（${ILLUSTRATIONS.length}種）</div>
+          <div class="flex flex-wrap gap-1">
+            ${cats.map(c => `
+              <button data-icat="${c}" class="icat-btn px-2 py-1 rounded-lg text-[10px] font-bold border ${state.illustCategory === c ? 'bg-teal-600 text-white border-teal-600' : 'bg-white text-slate-600 border-slate-200'}">${c}</button>
+            `).join('')}
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            ${list.map(i => `
+              <button data-add-ill="${i.id}" class="p-2 rounded-xl border border-slate-200 bg-white hover:border-teal-400 transition flex flex-col items-center gap-1">
+                <div class="w-10 h-10">${i.svg}</div>
+                <span class="text-[10px] text-slate-600 truncate w-full text-center">${i.name}</span>
+              </button>
+            `).join('')}
+          </div>
+        `;
+
+        // ドロップ＆クリック取込イベント
+        const dropZone = document.getElementById('illust-drop-zone');
+        dropZone.addEventListener('click', () => {
+          const inp = document.getElementById('hidden-illust-input');
+          inp.value = '';
+          inp.click();
+        });
+        dropZone.addEventListener('dragover', (e) => {
+          e.preventDefault();
+          dropZone.classList.add('border-teal-600', 'bg-teal-100/60');
+        });
+        dropZone.addEventListener('dragleave', () => {
+          dropZone.classList.remove('border-teal-600', 'bg-teal-100/60');
+        });
+        dropZone.addEventListener('drop', (e) => {
+          e.preventDefault();
+          dropZone.classList.remove('border-teal-600', 'bg-teal-100/60');
+          if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+            handleIllustFiles(e.dataTransfer.files);
+          }
+        });
+
+        // マイイラスト配置・削除
+        container.querySelectorAll('[data-add-custom]').forEach(b => b.addEventListener('click', () => {
+          const mi = state.myIllusts.find(x => x.id === b.dataset.addCustom);
+          if (!mi) return;
+          pushHistory();
+          const dim = state.orientation === 'landscape' ? A4_LANDSCAPE : A4_PORTRAIT;
+          const aspect = (mi.w && mi.h) ? mi.w / mi.h : 1;
+          const w = 110;
+          const h = Math.max(40, Math.round(w / aspect));
+          const item = { id: 'cust-' + Date.now(), type: 'custom', src: mi.src, x: Math.round(dim.w / 2 - w / 2), y: Math.round(dim.h / 2 - h / 2), w, h, rot: 0, opacity: 1, flipX: false };
+          state.items.push(item);
+          state.selectedItemId = item.id;
+          renderAll();
+          showToast('マイイラストをキャンバスに配置しました');
+        }));
+        container.querySelectorAll('[data-del-custom]').forEach(b => b.addEventListener('click', (e) => {
+          e.stopPropagation();
+          state.myIllusts = state.myIllusts.filter(x => x.id !== b.dataset.delCustom);
+          saveMyIllusts();
+          renderLeftPanel();
+          showToast('マイイラストを削除しました');
+        }));
+
+        container.querySelectorAll('.icat-btn').forEach(b => b.addEventListener('click', () => {
+          state.illustCategory = b.dataset.icat; renderLeftPanel();
+        }));
+        container.querySelectorAll('[data-add-ill]').forEach(b => b.addEventListener('click', () => {
+          pushHistory();
+          const dim = state.orientation === 'landscape' ? A4_LANDSCAPE : A4_PORTRAIT;
+          const item = { id: 'ill-' + Date.now(), type: 'illust', illustId: b.dataset.addIll, x: Math.round(dim.w / 2 - 48), y: Math.round(dim.h / 2 - 48), w: 96, h: 96, rot: 0, opacity: 1, flipX: false };
+          state.items.push(item);
+          state.selectedItemId = item.id;
+          renderAll();
+        }));
+
+      } else if (tab === 'text') {
+        container.innerHTML = `
+          <button id="btn-add-text" class="w-full py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold shadow-xs transition">
+            ＋ 自由テキストを追加
+          </button>
+          <div class="space-y-2 pt-2">
+            <div class="text-xs font-bold text-slate-700">賞状文例集（10種・ワンクリック適用）</div>
+            <div class="space-y-1.5">
+              ${TEXT_TEMPLATES.map((t, idx) => `
+                <button data-ttpl="${idx}" class="ttpl-btn w-full text-left p-2.5 rounded-xl border border-slate-200 hover:border-teal-400 hover:bg-teal-50/40 bg-white transition">
+                  <div class="text-xs font-bold text-slate-800">${t.title}</div>
+                  <div class="text-[10px] text-slate-500 line-clamp-2 mt-0.5">${t.body.replace(/\n/g, ' ')}</div>
+                </button>
+              `).join('')}
+            </div>
+          </div>
+        `;
+        document.getElementById('btn-add-text').addEventListener('click', () => {
+          pushHistory();
+          const dim = state.orientation === 'landscape' ? A4_LANDSCAPE : A4_PORTRAIT;
+          const item = {
+            id: 'txt-' + Date.now(), type: 'text', text: '新しいテキスト',
+            x: Math.round(dim.w / 2 - 110), y: Math.round(dim.h / 2 - 22), w: 220, h: 44, rot: 0,
+            fontSize: 20, fontFamily: 'var(--font-serif)', color: '#1e293b', bold: false, align: 'center', vertical: state.writingDir === 'vertical', letterSpacing: 1, lineHeight: 1.4
+          };
+          state.items.push(item);
+          state.selectedItemId = item.id;
+          renderAll();
+        });
+        container.querySelectorAll('.ttpl-btn').forEach(b => b.addEventListener('click', () => {
+          pushHistory();
+          const tpl = TEXT_TEMPLATES[Number(b.dataset.ttpl)];
+          const award = state.items.find(i => i.role === 'award');
+          const body = state.items.find(i => i.role === 'body');
+          if (award) { award.defaultText = tpl.title; if (!award.text.includes('{{')) award.text = tpl.title; }
+          if (body)  { body.defaultText = tpl.body; if (!body.text.includes('{{')) body.text = tpl.body; }
+          renderCanvas();
+          showToast(`文例「${tpl.title}」を適用しました`);
+        }));
+
+      } else if (tab === 'roster') {
+        container.innerHTML = `
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-slate-700">児童名簿 一括読み込み</span>
+            <span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${state.roster.length > 0 ? 'bg-teal-100 text-teal-800' : 'bg-slate-100 text-slate-500'}">名簿 ${state.roster.length}人</span>
+          </div>
+          <p class="text-[10px] text-slate-500 leading-relaxed">
+            Excel・Googleスプレッドシートからのコピペ（タブ区切り）、CSV、1行1名に自動対応します。名簿はこの端末のブラウザ内だけで処理し、外部へ送信しません。
+          </p>
+
+          <div class="grid grid-cols-2 gap-2 text-[11px]">
+            <label class="flex items-center gap-1.5 text-slate-700 cursor-pointer">
+              <input id="chk-skip-header" type="checkbox" ${state.rosterSkipHeader ? 'checked' : ''} class="accent-teal-600" />
+              <span>見出し行を除外</span>
+            </label>
+            <div class="flex items-center gap-1 justify-end">
+              <span class="text-slate-500">敬称:</span>
+              <select id="sel-def-hon" class="border border-slate-300 rounded px-1.5 py-0.5 bg-white text-[11px] font-bold">
+                ${['さん','くん','どの','殿',''].map(h => `<option value="${h}" ${state.rosterDefaultHonorific === h ? 'selected' : ''}>${h || 'なし'}</option>`).join('')}
+              </select>
+            </div>
+          </div>
+
+          <textarea id="roster-textarea" rows="4" class="w-full text-[11px] p-2 border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500" placeholder="Excel等からそのまま貼り付け&#10;例：&#10;佐藤 花子&#9;読書たくさん賞&#10;小笠原 龍之介&#9;あいさつ名人賞"></textarea>
+
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="btn-apply-roster" class="py-1.5 rounded-lg bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold">名簿を読み込む</button>
+            <button id="btn-import-csv" class="py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold border border-slate-200">CSVファイル</button>
+          </div>
+
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="btn-sample-5" class="py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 text-amber-800 text-[11px] font-bold border border-amber-200">サンプル5名読込</button>
+            <button id="btn-sample-40" class="py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-sky-800 text-[11px] font-bold border border-sky-200">テスト用40名読込</button>
+          </div>
+
+          ${state.roster.length > 0 ? `
+            <div class="pt-2 border-t border-slate-200 space-y-1.5">
+              <div class="text-[10px] bg-teal-50 text-teal-800 px-2 py-1 rounded-lg font-medium border border-teal-100">${state.rosterMeta}</div>
+              <div class="flex items-center justify-between">
+                <span class="text-[11px] font-bold text-slate-700">読み込みプレビュー</span>
+                <button id="btn-clear-roster" class="text-[10px] text-rose-500 hover:underline font-bold">名簿をクリア</button>
+              </div>
+              <div class="max-h-48 overflow-y-auto border border-slate-200 rounded-xl bg-white">
+                <table class="w-full text-[10px] text-left">
+                  <thead class="bg-slate-50 text-slate-500 border-b border-slate-200 sticky top-0">
+                    <tr><th class="p-1.5">#</th><th class="p-1.5">氏名</th><th class="p-1.5">賞の名前</th></tr>
+                  </thead>
+                  <tbody>
+                    ${state.roster.map((st, idx) => `
+                      <tr data-st-idx="${idx}" class="st-row cursor-pointer border-b border-slate-100 last:border-0 ${(!state.singleEditMode && idx === state.currentStudentIndex) ? 'bg-teal-50 font-bold text-teal-900' : 'hover:bg-slate-50 text-slate-700'}">
+                        <td class="p-1.5 text-slate-400">${idx + 1}</td>
+                        <td class="p-1.5 truncate max-w-[100px]">${escapeHtml(st.name)} ${escapeHtml(st.honorific)}</td>
+                        <td class="p-1.5 truncate max-w-[90px] text-slate-500">${st.award || '共通'}</td>
+                      </tr>
+                    `).join('')}
+                  </tbody>
+                </table>
+              </div>
+              ${(!state.singleEditMode && state.currentStudentIndex >= 0 && state.roster[state.currentStudentIndex]) ? `
+                <div class="p-2.5 bg-slate-50 rounded-xl border border-slate-200 space-y-1.5">
+                  <div class="text-[11px] font-bold text-slate-700">選択中の児童を個別編集（${escapeHtml(state.roster[state.currentStudentIndex].name)}）</div>
+                  <input id="edit-st-award" type="text" value="${state.roster[state.currentStudentIndex].award || ''}" class="w-full text-[11px] p-1.5 border border-slate-300 rounded-lg bg-white" placeholder="個別の賞の名前（空欄なら共通）" />
+                  <textarea id="edit-st-body" rows="2" class="w-full text-[11px] p-1.5 border border-slate-300 rounded-lg bg-white" placeholder="個別の本文（空欄なら共通）">${state.roster[state.currentStudentIndex].body || ''}</textarea>
+                </div>
+              ` : ''}
+            </div>
+          ` : ''}
+        `;
+
+        document.getElementById('chk-skip-header').addEventListener('change', e => { state.rosterSkipHeader = e.target.checked; });
+        document.getElementById('sel-def-hon').addEventListener('change', e => { state.rosterDefaultHonorific = e.target.value; });
+        document.getElementById('btn-apply-roster').addEventListener('click', () => {
+          const val = document.getElementById('roster-textarea').value.trim();
+          if (!val) return showToast('名簿テキストを貼り付けてください');
+          parseRoster(val);
+        });
+        document.getElementById('btn-import-csv').addEventListener('click', () => document.getElementById('hidden-csv-input').click());
+        document.getElementById('btn-sample-5').addEventListener('click', () => {
+          const sample = [
+            '出席番号\t氏名\t賞の名前\t本文',
+            '1\t佐藤 花子\t読書たくさん賞\tあなたは たくさんの本を読み\\n豊かな想像力を広げました\\nその努力をたたえ 表彰します',
+            '2\t小笠原 龍之介\tあいさつ名人賞\tあなたは 毎朝 明るく元気なあいさつで\\nクラスを笑顔にしてくれました\\nここに感謝し 表彰します',
+            '3\tアレクサンダー 陽菜\tがんばり賞\tあなたは 毎日の漢字練習に\\nコツコツと取り組みました\\nその努力をたたえ 表彰します',
+            '4\t田中 翔太\t係活動ありがとう賞\tあなたは みんなのために\\n係の仕事を毎日ていねいに続けました\\n感謝をこめて 表彰します',
+            '5\t伊藤 結衣\t親切・やさしさ賞\tあなたは いつも友だちに優しく接し\\nあたたかい声をかけてくれました\\nその心に感謝し 表彰します'
+          ].join('\n');
+          document.getElementById('roster-textarea').value = sample;
+          parseRoster(sample);
+        });
+        document.getElementById('btn-sample-40').addEventListener('click', () => {
+          const lastNames = ['佐藤','鈴木','高橋','田中','伊藤','渡辺','山本','中村','小林','加藤','小笠原','長谷川','勅使河原','五十嵐','佐々木','山口','松本','井上','木村','林'];
+          const firstNames = ['花子','健太','陽菜','翔太','結衣','龍之介','美咲','大翔','さくら','蓮','凜','蒼','陽葵','朝陽','芽依','湊','結菜','樹','紬','悠真'];
+          const awards = ['がんばり賞','読書たくさん賞','あいさつ名人賞','漢字マスター賞','計算マスター賞','親切・やさしさ賞','係活動ありがとう賞','運動がんばり賞'];
+          const lines = ['番号\t氏名\t賞の名前'];
+          for (let i = 0; i < 40; i++) {
+            const name = i === 1 ? '小笠原 龍之介' : (i === 2 ? 'アレクサンダー エリザベス' : `${lastNames[i % lastNames.length]} ${firstNames[i % firstNames.length]}`);
+            lines.push(`${i + 1}\t${name}\t${awards[i % awards.length]}`);
+          }
+          const raw = lines.join('\n');
+          document.getElementById('roster-textarea').value = raw;
+          parseRoster(raw);
+        });
+        const clr = document.getElementById('btn-clear-roster');
+        if (clr) clr.addEventListener('click', () => {
+          state.roster = []; state.currentStudentIndex = -1; state.singleEditMode = false; state.rosterMeta = '';
+          renderAll(); showToast('名簿をクリアしました');
+        });
+        container.querySelectorAll('.st-row').forEach(row => row.addEventListener('click', () => {
+          state.singleEditMode = false;
+          state.currentStudentIndex = Number(row.dataset.stIdx);
+          renderAll();
+        }));
+        const editAward = document.getElementById('edit-st-award');
+        const editBody = document.getElementById('edit-st-body');
+        if (editAward) editAward.addEventListener('input', (e) => {
+          state.roster[state.currentStudentIndex].award = e.target.value;
+          renderCanvas();
+        });
+        if (editBody) editBody.addEventListener('input', (e) => {
+          state.roster[state.currentStudentIndex].body = e.target.value;
+          renderCanvas();
+        });
+      }
+    }
+
+    /* =========================================================================
+       右パネル描画（コンテキスト型インスペクター）
+       ========================================================================= */
+    function renderRightPanel() {
+      const titleEl = document.getElementById('right-panel-title');
+      const deselectBtn = document.getElementById('btn-deselect');
+      const content = document.getElementById('right-panel-content');
+      const item = state.items.find(i => i.id === state.selectedItemId);
+
+      if (!item) {
+        titleEl.textContent = '用紙・自動調整設定';
+        deselectBtn.classList.add('hidden');
+        content.innerHTML = `
+          <div class="space-y-3.5">
+            <label class="flex items-center justify-between p-2.5 rounded-xl bg-teal-50/70 border border-teal-200 cursor-pointer">
+              <div>
+                <div class="text-xs font-bold text-teal-900">自動枠内フィット</div>
+                <div class="text-[10px] text-teal-700">長い名前・本文を自動で縮小調整</div>
+              </div>
+              <input id="opt-autofit" type="checkbox" ${state.autoFit ? 'checked' : ''} class="accent-teal-600 w-4 h-4" />
+            </label>
+
+            <label class="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
+              <div>
+                <div class="text-xs font-bold text-slate-700">和紙風テクスチャ</div>
+                <div class="text-[10px] text-slate-500">賞状用紙のやさしい質感を再現</div>
+              </div>
+              <input id="opt-washi" type="checkbox" ${state.washiTexture ? 'checked' : ''} class="accent-teal-600 w-4 h-4" />
+            </label>
+
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="text-[11px] font-bold text-slate-600 block mb-1">用紙の色</label>
+                <input id="opt-paper-bg" type="color" value="${state.paperBg}" class="w-full h-8 rounded-lg border border-slate-300 cursor-pointer" />
+              </div>
+              <div>
+                <label class="text-[11px] font-bold text-slate-600 block mb-1">飾り枠の色</label>
+                <input id="opt-frame-col" type="color" value="${state.frameColor}" class="w-full h-8 rounded-lg border border-slate-300 cursor-pointer" />
+              </div>
+            </div>
+
+            <div class="flex flex-wrap gap-1.5">
+              ${[['#fffdf7','生成り'],['#ffffff','白'],['#fffbeb','クリーム'],['#f8fafc','アイス']].map(([hex, label]) => `
+                <button data-bg-preset="${hex}" class="px-2 py-1 rounded-md border border-slate-200 text-[10px] font-bold text-slate-600 hover:border-teal-400 bg-white">${label}</button>
+              `).join('')}
+            </div>
+
+            <div class="pt-3 border-t border-slate-200 space-y-2">
+              <label class="flex items-center justify-between cursor-pointer">
+                <span class="text-xs font-bold text-slate-700">朱印（ハンコ）を表示</span>
+                <input id="opt-stamp" type="checkbox" ${state.showStamp ? 'checked' : ''} class="accent-teal-600 w-4 h-4" />
+              </label>
+              ${state.showStamp ? `
+                <div>
+                  <label class="text-[11px] font-bold text-slate-500 block mb-1">朱印の文字（4文字まで）</label>
+                  <input id="opt-stamp-txt" type="text" maxlength="4" value="${state.stampText}" class="w-full text-xs p-2 border border-slate-300 rounded-lg bg-white focus:outline-none focus:border-teal-500" placeholder="担任之印" />
+                </div>
+              ` : ''}
+            </div>
+
+            <div class="pt-3 border-t border-slate-200">
+              <button id="opt-realign" class="w-full py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 text-xs font-bold transition">
+                すべての文字を美しく自動整列
+              </button>
+            </div>
+          </div>
+        `;
+
+        document.getElementById('opt-autofit').addEventListener('change', e => { state.autoFit = e.target.checked; renderCanvas(); });
+        document.getElementById('opt-washi').addEventListener('change', e => { state.washiTexture = e.target.checked; renderCanvas(); });
+        document.getElementById('opt-paper-bg').addEventListener('input', e => { state.paperBg = e.target.value; renderCanvas(); });
+        document.getElementById('opt-frame-col').addEventListener('input', e => { state.frameColor = e.target.value; renderCanvas(); });
+        content.querySelectorAll('[data-bg-preset]').forEach(b => b.addEventListener('click', () => {
+          pushHistory();
+          state.paperBg = b.dataset.bgPreset;
+          renderAll();
+        }));
+        document.getElementById('opt-stamp').addEventListener('change', e => { state.showStamp = e.target.checked; renderAll(); });
+        const stampInput = document.getElementById('opt-stamp-txt');
+        if (stampInput) stampInput.addEventListener('input', e => { state.stampText = e.target.value; renderCanvas(); });
+        document.getElementById('opt-realign').addEventListener('click', () => { pushHistory(); autoAlignLayout(true); });
+        return;
+      }
+
+      deselectBtn.classList.remove('hidden');
+
+      if (item.type === 'text') {
+        titleEl.textContent = '文字の設定';
+        content.innerHTML = `
+          <div class="space-y-3">
+            <div>
+              <label class="text-xs font-bold text-slate-600 block mb-1">テキスト内容</label>
+              <textarea id="prop-txt" rows="3" class="w-full text-xs p-2 border border-slate-300 rounded-lg focus:outline-none focus:border-teal-500">${item.text}</textarea>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <button id="btn-h" class="py-1.5 rounded-lg text-xs font-bold border ${!item.vertical ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-200'}">横書き</button>
+              <button id="btn-v" class="py-1.5 rounded-lg text-xs font-bold border ${item.vertical ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-slate-200'}">縦書き</button>
+            </div>
+            <div>
+              <label class="text-xs font-bold text-slate-600 block mb-1">書体</label>
+              <select id="prop-font" class="w-full text-xs p-2 border border-slate-300 rounded-lg bg-white">
+                <option value="var(--font-mincho)" ${item.fontFamily.includes('mincho') ? 'selected' : ''}>明朝（賞状標準）</option>
+                <option value="var(--font-serif)" ${item.fontFamily.includes('serif') ? 'selected' : ''}>明朝（格調）</option>
+                <option value="var(--font-brush)" ${item.fontFamily.includes('brush') ? 'selected' : ''}>筆文字風（端末の書体）</option>
+                <option value="var(--font-maru)" ${item.fontFamily.includes('maru') ? 'selected' : ''}>丸ゴシック（やさしい）</option>
+                <option value="var(--font-klee)" ${item.fontFamily.includes('klee') ? 'selected' : ''}>教科書体風（端末の書体）</option>
+                <option value="var(--font-sans)" ${item.fontFamily.includes('sans') ? 'selected' : ''}>ゴシック（くっきり）</option>
+              </select>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="text-[11px] font-bold text-slate-600">サイズ (${item.fontSize}px)</label>
+                <input id="prop-fs" type="range" min="10" max="68" value="${item.fontSize}" class="w-full accent-teal-600" />
+              </div>
+              <div>
+                <label class="text-[11px] font-bold text-slate-600">文字色</label>
+                <input id="prop-col" type="color" value="${item.color}" class="w-full h-7 rounded border border-slate-300 cursor-pointer" />
+              </div>
+            </div>
+            <div class="flex gap-1">
+              <button id="prop-bold" class="px-2.5 py-1.5 rounded-lg text-xs font-bold border ${item.bold ? 'bg-slate-800 text-white' : 'bg-white text-slate-600 border-slate-200'}">太字</button>
+              ${[['left','左'],['center','中央'],['right','右']].map(([a,l]) => `
+                <button data-align="${a}" class="flex-1 py-1.5 rounded-lg text-xs font-bold border ${item.align === a ? 'bg-teal-50 text-teal-700 border-teal-400' : 'bg-white text-slate-600 border-slate-200'}">${l}</button>
+              `).join('')}
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="text-[11px] font-bold text-slate-600">字間 (${item.letterSpacing || 0})</label>
+                <input id="prop-ls" type="range" min="0" max="20" value="${item.letterSpacing || 0}" class="w-full accent-teal-600" />
+              </div>
+              <div>
+                <label class="text-[11px] font-bold text-slate-600">行間 (${item.lineHeight || 1.4})</label>
+                <input id="prop-lh" type="range" min="1.0" max="2.4" step="0.1" value="${item.lineHeight || 1.4}" class="w-full accent-teal-600" />
+              </div>
+            </div>
+            ${renderCommonActions()}
+          </div>
+        `;
+        document.getElementById('prop-txt').addEventListener('input', e => { item.text = e.target.value; renderCanvas(); });
+        document.getElementById('btn-h').addEventListener('click', () => { pushHistory(); item.vertical = false; renderAll(); });
+        document.getElementById('btn-v').addEventListener('click', () => {
+          pushHistory(); item.vertical = true;
+          if (item.w > item.h) { const t = item.w; item.w = Math.max(68, item.h); item.h = Math.min(460, t); }
+          renderAll();
+        });
+        document.getElementById('prop-font').addEventListener('change', e => { pushHistory(); item.fontFamily = e.target.value; renderCanvas(); });
+        document.getElementById('prop-fs').addEventListener('input', e => { item.fontSize = Number(e.target.value); renderCanvas(); });
+        document.getElementById('prop-col').addEventListener('input', e => { item.color = e.target.value; renderCanvas(); });
+        document.getElementById('prop-bold').addEventListener('click', () => { pushHistory(); item.bold = !item.bold; renderAll(); });
+        content.querySelectorAll('[data-align]').forEach(b => b.addEventListener('click', () => { pushHistory(); item.align = b.dataset.align; renderAll(); }));
+        document.getElementById('prop-ls').addEventListener('input', e => { item.letterSpacing = Number(e.target.value); renderCanvas(); });
+        document.getElementById('prop-lh').addEventListener('input', e => { item.lineHeight = Number(e.target.value); renderCanvas(); });
+      } else {
+        titleEl.textContent = (item.type === 'illust' || item.type === 'custom') ? 'イラストの設定' : 'キャラの設定';
+        content.innerHTML = `
+          <div class="space-y-3">
+            <div>
+              <label class="text-xs font-bold text-slate-600">サイズ (${item.w}px)</label>
+              <input id="prop-sz" type="range" min="40" max="360" value="${item.w}" class="w-full accent-teal-600" />
+            </div>
+            <div>
+              <label class="text-xs font-bold text-slate-600">角度 (${item.rot || 0}°)</label>
+              <input id="prop-rot" type="range" min="-180" max="180" value="${item.rot || 0}" class="w-full accent-teal-600" />
+            </div>
+            <div>
+              <label class="text-xs font-bold text-slate-600">透明度 (${Math.round((item.opacity ?? 1) * 100)}%)</label>
+              <input id="prop-op" type="range" min="0.2" max="1" step="0.05" value="${item.opacity ?? 1}" class="w-full accent-teal-600" />
+            </div>
+            <button id="btn-flip" class="w-full py-1.5 rounded-lg text-xs font-bold border ${item.flipX ? 'bg-teal-50 text-teal-700 border-teal-400' : 'bg-white text-slate-600 border-slate-200'}">⇄ 左右反転</button>
+            <div class="pt-2 border-t border-slate-200 space-y-1.5">
+              <div class="text-[11px] font-bold text-slate-600">ワンクリック配置</div>
+              <div class="grid grid-cols-3 gap-1">
+                ${[['tl','左上'],['tr','右上'],['bl','左下'],['br','右下'],['bc','中央下']].map(([pos, lbl]) => `
+                  <button data-qpos="${pos}" class="py-1 rounded-lg bg-slate-100 hover:bg-teal-50 hover:text-teal-700 text-[11px] font-bold text-slate-600 transition">${lbl}</button>
+                `).join('')}
+              </div>
+            </div>
+            ${renderCommonActions()}
+          </div>
+        `;
+        document.getElementById('prop-sz').addEventListener('input', e => {
+          const v = Number(e.target.value);
+          const ratio = item.h / (item.w || 1);
+          item.w = v;
+          item.h = Math.max(32, Math.round(v * ratio));
+          renderCanvas();
+        });
+        document.getElementById('prop-rot').addEventListener('input', e => { item.rot = Number(e.target.value); renderCanvas(); });
+        document.getElementById('prop-op').addEventListener('input', e => { item.opacity = Number(e.target.value); renderCanvas(); });
+        document.getElementById('btn-flip').addEventListener('click', () => { pushHistory(); item.flipX = !item.flipX; renderAll(); });
+        content.querySelectorAll('[data-qpos]').forEach(b => b.addEventListener('click', () => {
+          pushHistory();
+          const dim = state.orientation === 'landscape' ? A4_LANDSCAPE : A4_PORTRAIT;
+          const p = b.dataset.qpos;
+          if (p === 'tl') { item.x = SAFE_PAD; item.y = SAFE_PAD; }
+          else if (p === 'tr') { item.x = dim.w - SAFE_PAD - item.w; item.y = SAFE_PAD; }
+          else if (p === 'bl') { item.x = SAFE_PAD; item.y = dim.h - SAFE_PAD - item.h; }
+          else if (p === 'br') { item.x = dim.w - SAFE_PAD - item.w; item.y = dim.h - SAFE_PAD - item.h; }
+          else if (p === 'bc') { item.x = Math.round((dim.w - item.w) / 2); item.y = dim.h - SAFE_PAD - item.h; }
+          renderCanvas();
+        }));
+      }
+
+      document.getElementById('btn-front').addEventListener('click', () => { pushHistory(); state.items = state.items.filter(i => i.id !== item.id); state.items.push(item); renderCanvas(); });
+      document.getElementById('btn-back').addEventListener('click', () => { pushHistory(); state.items = state.items.filter(i => i.id !== item.id); state.items.unshift(item); renderCanvas(); });
+      document.getElementById('btn-dup').addEventListener('click', () => {
+        pushHistory();
+        const copy = JSON.parse(JSON.stringify(item)); copy.id = 'item-' + Date.now(); copy.x += 18; copy.y += 18;
+        state.items.push(copy); state.selectedItemId = copy.id; renderAll();
+      });
+      document.getElementById('btn-del').addEventListener('click', () => {
+        pushHistory();
+        state.items = state.items.filter(i => i.id !== item.id); state.selectedItemId = null; renderAll();
+      });
+    }
+
+    function renderCommonActions() {
+      return `
+        <div class="pt-3 border-t border-slate-200 space-y-1.5">
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="btn-front" class="py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700">前面へ</button>
+            <button id="btn-back" class="py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-700">背面へ</button>
+          </div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <button id="btn-dup" class="py-1.5 rounded-lg bg-sky-50 hover:bg-sky-100 text-xs font-bold text-sky-700 border border-sky-200">複製</button>
+            <button id="btn-del" class="py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-xs font-bold text-rose-600 border border-rose-200">削除</button>
+          </div>
+        </div>
+      `;
+    }
+
+    /* =========================================================================
+       名簿連携バー＆一括PDFボタンの状態整合性管理
+       ========================================================================= */
+    function renderRosterUI() {
+      const rosterBar = document.getElementById('roster-top-bar');
+      const singleBar = document.getElementById('single-mode-bar');
+      const batchBtn = document.getElementById('btn-export-batch');
+      const batchSub = document.getElementById('batch-btn-sub');
+      const count = state.roster.length;
+
+      // 名簿0人のときは「名簿連携中」バナーを絶対に出さない
+      if (count === 0) {
+        rosterBar.classList.add('hidden');
+        singleBar.classList.add('hidden');
+        batchBtn.className = 'px-2.5 py-1 rounded-lg bg-slate-100 text-slate-400 border border-slate-200 hover:bg-slate-200 transition flex flex-col items-center leading-tight';
+        batchSub.textContent = '名簿 0人';
+        return;
+      }
+
+      // 名簿1人以上
+      batchBtn.className = 'px-2.5 py-1 rounded-lg bg-gradient-to-r from-teal-600 to-emerald-600 hover:from-teal-700 hover:to-emerald-700 text-white transition shadow-xs flex flex-col items-center leading-tight';
+      batchSub.textContent = `全員分 (${count}人)`;
+
+      if (state.singleEditMode) {
+        rosterBar.classList.add('hidden');
+        singleBar.classList.remove('hidden');
+      } else {
+        singleBar.classList.add('hidden');
+        rosterBar.classList.remove('hidden');
+        const sel = document.getElementById('student-select');
+        sel.innerHTML = state.roster.map((st, idx) => `<option value="${idx}" ${idx === state.currentStudentIndex ? 'selected' : ''}>${idx + 1}. ${escapeHtml(st.name)} ${escapeHtml(st.honorific)}</option>`).join('');
+        document.getElementById('roster-counter').textContent = `${state.currentStudentIndex + 1} / ${count}人`;
+        document.getElementById('btn-prev-student').disabled = state.currentStudentIndex <= 0;
+        document.getElementById('btn-next-student').disabled = state.currentStudentIndex >= count - 1;
+      }
+    }
+
+    function updateHeaderButtons() {
+      const isLand = state.orientation === 'landscape';
+      const isVert = state.writingDir === 'vertical';
+      document.getElementById('btn-orient-landscape').className = isLand
+        ? 'px-2 py-1 text-xs font-bold rounded-md transition flex items-center gap-1 bg-white text-slate-800 shadow-xs'
+        : 'px-2 py-1 text-xs font-bold rounded-md transition flex items-center gap-1 text-slate-500 hover:text-slate-800';
+      document.getElementById('btn-orient-portrait').className = !isLand
+        ? 'px-2 py-1 text-xs font-bold rounded-md transition flex items-center gap-1 bg-white text-slate-800 shadow-xs'
+        : 'px-2 py-1 text-xs font-bold rounded-md transition flex items-center gap-1 text-slate-500 hover:text-slate-800';
+      document.getElementById('btn-dir-h').className = !isVert
+        ? 'px-2 py-1 text-xs font-bold rounded-md transition bg-white text-slate-800 shadow-xs'
+        : 'px-2 py-1 text-xs font-bold rounded-md transition text-slate-500 hover:text-slate-800';
+      document.getElementById('btn-dir-v').className = isVert
+        ? 'px-2 py-1 text-xs font-bold rounded-md transition bg-white text-slate-800 shadow-xs'
+        : 'px-2 py-1 text-xs font-bold rounded-md transition text-slate-500 hover:text-slate-800';
+    }
+
+    function renderAll() {
+      renderCanvas();
+      renderLeftPanel();
+      renderRightPanel();
+      renderRosterUI();
+    }
+
+    /* =========================================================================
+       PNG / PDF / 軽量・40名対応一括PDF出力（二重防御でガイド線完全除外）
+       ========================================================================= */
+    async function captureHighRes(scale = 2) {
+      const paper = document.getElementById('certificate-paper');
+      const prevT = paper.style.transform;
+      paper.classList.add('exporting');
+      paper.style.transform = 'scale(1)';
+
+      const canvas = await html2canvas(paper, {
+        scale,
+        useCORS: true,
+        backgroundColor: state.paperBg,
+        logging: false,
+        // 二重防御: data-export-ignore="true" の要素をDOMレベルで完全除外
+        ignoreElements: (el) => el && el.dataset && el.dataset.exportIgnore === 'true'
+      });
+
+      paper.style.transform = prevT;
+      paper.classList.remove('exporting');
+      return canvas;
+    }
+
+    async function exportPNG() {
+      try {
+        showToast('高解像度PNGを生成しています...');
+        const canvas = await captureHighRes(2.5);
+        const dataUrl = canvas.toDataURL('image/png');
+        canvas.width = 0; canvas.height = 0; // メモリ解放
+        const a = document.createElement('a');
+        const st = (!state.singleEditMode && state.roster.length > 0 && state.currentStudentIndex >= 0) ? '_' + state.roster[state.currentStudentIndex].name : '';
+        a.download = `TT-sensei_賞状${st}.png`;
+        a.href = dataUrl;
+        a.click();
+        showToast('PNG画像を保存しました');
+      } catch (e) { showToast('PNG出力エラーが発生しました'); console.error(e); }
+    }
+
+    async function exportPDF() {
+      try {
+        showToast('A4印刷用PDFを生成しています...');
+        const canvas = await captureHighRes(2.2);
+        const dataUrl = canvas.toDataURL('image/jpeg', 0.94);
+        canvas.width = 0; canvas.height = 0; // メモリ解放
+        const { jsPDF } = window.jspdf;
+        const isLand = state.orientation === 'landscape';
+        const pdf = new jsPDF({ orientation: isLand ? 'l' : 'p', unit: 'mm', format: 'a4' });
+        pdf.addImage(dataUrl, 'JPEG', 0, 0, isLand ? 297 : 210, isLand ? 210 : 297);
+        const st = (!state.singleEditMode && state.roster.length > 0 && state.currentStudentIndex >= 0) ? '_' + state.roster[state.currentStudentIndex].name : '';
+        pdf.save(`TT-sensei_賞状${st}.pdf`);
+        showToast('PDFを保存しました');
+      } catch (e) { showToast('PDF出力エラーが発生しました'); console.error(e); }
+    }
+
+    async function exportBatchPDF() {
+      if (state.roster.length === 0) {
+        state.activeLeftTab = 'roster';
+        renderLeftPanel();
+        if (window.innerWidth <= 1024) openDrawer('left');
+        showToast('名簿を読み込むと全員分を一括PDF出力できます');
+        return;
+      }
+
+      const modal = document.getElementById('progress-modal');
+      const bar = document.getElementById('progress-bar');
+      const countEl = document.getElementById('progress-count');
+      const desc = document.getElementById('progress-desc');
+      const total = state.roster.length;
+
+      state.cancelBatchFlag = false;
+      countEl.textContent = `0 / ${total}枚（0%）`;
+      bar.style.width = '0%';
+      desc.textContent = '1枚目の描画を開始しています...';
+      modal.classList.remove('hidden');
+
+      const origIdx = state.currentStudentIndex;
+      const origSingle = state.singleEditMode;
+      state.singleEditMode = false;
+
+      try {
+        const { jsPDF } = window.jspdf;
+        const isLand = state.orientation === 'landscape';
+        const pdf = new jsPDF({ orientation: isLand ? 'l' : 'p', unit: 'mm', format: 'a4', compress: true });
+        const pw = isLand ? 297 : 210, ph = isLand ? 210 : 297;
+
+        for (let i = 0; i < total; i++) {
+          if (state.cancelBatchFlag) {
+            showToast('一括PDF生成をキャンセルしました');
+            return;
+          }
+          const st = state.roster[i];
+          const pct = Math.round(((i + 1) / total) * 100);
+          state.currentStudentIndex = i;
+          renderCanvas();
+
+          countEl.textContent = `${i + 1} / ${total}枚（${pct}%）`;
+          desc.textContent = `処理中: ${st.name} ${st.honorific}`;
+          bar.style.width = pct + '%';
+
+          // メインスレッドを解放してUIフリーズを防止（40名でも快適）
+          await new Promise(r => requestAnimationFrame(r));
+          await new Promise(r => setTimeout(r, 30));
+
+          const canvas = await captureHighRes(1.8);
+          const dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+          // 即座にCanvasメモリを解放
+          canvas.width = 0;
+          canvas.height = 0;
+
+          if (i > 0) pdf.addPage('a4', isLand ? 'l' : 'p');
+          pdf.addImage(dataUrl, 'JPEG', 0, 0, pw, ph);
+        }
+
+        pdf.save(`TT-sensei_賞状一括_${total}名分.pdf`);
+        showToast(`${total}名分のPDFを一括保存しました`);
+      } catch (e) {
+        showToast('一括PDF出力でエラーが発生しました');
+        console.error(e);
+      } finally {
+        state.currentStudentIndex = origIdx;
+        state.singleEditMode = origSingle;
+        renderAll();
+        modal.classList.add('hidden');
+      }
+    }
+
+    /* =========================================================================
+       レスポンシブドロワー＆パネル開閉
+       ========================================================================= */
+    function openDrawer(side) {
+      const left = document.getElementById('left-sidebar');
+      const right = document.getElementById('right-sidebar');
+      const backdrop = document.getElementById('drawer-backdrop');
+      if (side === 'left') {
+        right.classList.remove('drawer-open');
+        left.classList.toggle('drawer-open');
+      } else {
+        left.classList.remove('drawer-open');
+        right.classList.toggle('drawer-open');
+      }
+      const anyOpen = left.classList.contains('drawer-open') || right.classList.contains('drawer-open');
+      backdrop.classList.toggle('hidden', !anyOpen);
+    }
+
+    function closeAllDrawers() {
+      document.getElementById('left-sidebar').classList.remove('drawer-open');
+      document.getElementById('right-sidebar').classList.remove('drawer-open');
+      document.getElementById('drawer-backdrop').classList.add('hidden');
+    }
+
+    document.getElementById('drawer-backdrop').addEventListener('click', closeAllDrawers);
+
+    document.getElementById('btn-toggle-left').addEventListener('click', () => {
+      if (window.innerWidth <= 1024) {
+        openDrawer('left');
+      } else {
+        state.leftOpenPC = !state.leftOpenPC;
+        document.getElementById('left-sidebar').classList.toggle('hidden', !state.leftOpenPC);
+        setTimeout(fitZoom, 80);
+      }
+    });
+
+    document.getElementById('btn-toggle-right').addEventListener('click', () => {
+      if (window.innerWidth <= 1024) {
+        openDrawer('right');
+      } else {
+        state.rightOpenPC = !state.rightOpenPC;
+        document.getElementById('right-sidebar').classList.toggle('hidden', !state.rightOpenPC);
+        setTimeout(fitZoom, 80);
+      }
+    });
+
+    /* =========================================================================
+       ヘッダー・イベント紐付け
+       ========================================================================= */
+    function fitZoom() {
+      const vp = document.getElementById('canvas-viewport');
+      const dim = state.orientation === 'landscape' ? A4_LANDSCAPE : A4_PORTRAIT;
+      const s = Math.min((vp.clientWidth - 48) / dim.w, (vp.clientHeight - 48) / dim.h);
+      state.zoom = Math.max(0.35, Math.min(1.25, Math.round(s * 20) / 20));
+      document.getElementById('zoom-label').textContent = Math.round(state.zoom * 100) + '%';
+      renderCanvas();
+    }
+
+    document.querySelectorAll('.left-tab').forEach(b => b.addEventListener('click', () => {
+      state.activeLeftTab = b.dataset.tab; renderLeftPanel();
+    }));
+
+    document.getElementById('btn-orient-landscape').addEventListener('click', () => {
+      if (state.orientation === 'landscape') return;
+      pushHistory(); state.orientation = 'landscape'; updateHeaderButtons(); autoAlignLayout(true); fitZoom();
+    });
+    document.getElementById('btn-orient-portrait').addEventListener('click', () => {
+      if (state.orientation === 'portrait') return;
+      pushHistory(); state.orientation = 'portrait'; updateHeaderButtons(); autoAlignLayout(true); fitZoom();
+    });
+    document.getElementById('btn-dir-h').addEventListener('click', () => {
+      if (state.writingDir === 'horizontal') return;
+      pushHistory(); state.writingDir = 'horizontal'; updateHeaderButtons(); autoAlignLayout(true);
+    });
+    document.getElementById('btn-dir-v').addEventListener('click', () => {
+      if (state.writingDir === 'vertical') return;
+      pushHistory(); state.writingDir = 'vertical'; updateHeaderButtons(); autoAlignLayout(true);
+    });
+
+    document.getElementById('btn-toggle-margin').addEventListener('click', () => {
+      state.showMarginGuide = !state.showMarginGuide;
+      const btn = document.getElementById('btn-toggle-margin');
+      const dot = document.getElementById('margin-dot');
+      btn.className = state.showMarginGuide
+        ? 'px-2 py-1.5 rounded-lg text-xs font-bold border transition shrink-0 flex items-center gap-1 bg-teal-50 text-teal-800 border-teal-200 hover:bg-teal-100'
+        : 'px-2 py-1.5 rounded-lg text-xs font-bold border transition shrink-0 flex items-center gap-1 bg-slate-100 text-slate-500 border-slate-200 hover:bg-slate-200';
+      dot.className = state.showMarginGuide ? 'w-2 h-2 rounded-full bg-teal-500' : 'w-2 h-2 rounded-full bg-slate-400';
+      renderCanvas();
+    });
+
+    document.getElementById('btn-zoom-in').addEventListener('click', () => {
+      state.zoom = Math.min(1.5, +(state.zoom + 0.1).toFixed(2));
+      document.getElementById('zoom-label').textContent = Math.round(state.zoom * 100) + '%';
+      renderCanvas();
+    });
+    document.getElementById('btn-zoom-out').addEventListener('click', () => {
+      state.zoom = Math.max(0.35, +(state.zoom - 0.1).toFixed(2));
+      document.getElementById('zoom-label').textContent = Math.round(state.zoom * 100) + '%';
+      renderCanvas();
+    });
+    document.getElementById('btn-zoom-100').addEventListener('click', () => {
+      state.zoom = 1; document.getElementById('zoom-label').textContent = '100%'; renderCanvas();
+    });
+    document.getElementById('btn-zoom-fit').addEventListener('click', fitZoom);
+    document.getElementById('btn-auto-align').addEventListener('click', () => { pushHistory(); autoAlignLayout(true); });
+    document.getElementById('btn-undo').addEventListener('click', performUndo);
+
+    document.getElementById('btn-export-png').addEventListener('click', exportPNG);
+    document.getElementById('btn-export-pdf').addEventListener('click', exportPDF);
+    document.getElementById('btn-export-batch').addEventListener('click', exportBatchPDF);
+    document.getElementById('btn-cancel-batch').addEventListener('click', () => { state.cancelBatchFlag = true; });
+
+    document.getElementById('btn-deselect').addEventListener('click', () => {
+      state.selectedItemId = null; renderCanvas(); renderRightPanel();
+    });
+
+    document.getElementById('btn-prev-student').addEventListener('click', () => {
+      if (state.currentStudentIndex > 0) { state.currentStudentIndex--; renderAll(); }
+    });
+    document.getElementById('btn-next-student').addEventListener('click', () => {
+      if (state.currentStudentIndex < state.roster.length - 1) { state.currentStudentIndex++; renderAll(); }
+    });
+    document.getElementById('student-select').addEventListener('change', (e) => {
+      state.currentStudentIndex = Number(e.target.value); renderAll();
+    });
+    document.getElementById('btn-toggle-single-mode').addEventListener('click', () => {
+      state.singleEditMode = true; renderAll();
+    });
+    document.getElementById('btn-return-roster-mode').addEventListener('click', () => {
+      state.singleEditMode = false; renderAll();
+    });
+
+    document.getElementById('hidden-png-input').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const [type, charId] = e.target.dataset.target.split(':');
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const list = type === 'navichara' ? state.naviChars : state.navians;
+        const target = list.find(c => c.id === charId);
+        if (target) { target.customImg = ev.target.result; renderAll(); showToast(`${target.name} に画像を設定しました`); }
+      };
+      reader.readAsDataURL(file);
+    });
+
+    document.getElementById('hidden-csv-input').addEventListener('change', (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => parseRoster(ev.target.result);
+      reader.readAsText(file, 'UTF-8');
+    });
+
+    /* =========================================================================
+       生成イラスト取り込みモーダル（白背景自動透過＋自由切り抜きトリミング）
+       ========================================================================= */
+    const importState = {
+      img: null,
+      processedCanvas: null,
+      cropRect: null, // { x, y, w, h } in canvas display coords
+      dragging: false,
+      startX: 0,
+      startY: 0,
+    };
+
+    function handleIllustFiles(files) {
+      const file = files[0];
+      if (!file || !file.type.startsWith('image/')) {
+        return showToast('PNGまたはJPG画像を選択してください');
+      }
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          importState.img = img;
+          importState.cropRect = null;
+          document.getElementById('illust-import-modal').classList.remove('hidden');
+          resetCropSelection();
+          renderImportPreview();
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function renderImportPreview() {
+      if (!importState.img) return;
+      const img = importState.img;
+      const previewCanvas = document.getElementById('crop-preview-canvas');
+      const ctx = previewCanvas.getContext('2d', { willReadFrequently: true });
+
+      // 最大1200pxに収めて軽量・高精細に処理
+      const maxDim = 1200;
+      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+      const w = Math.round(img.width * scale);
+      const h = Math.round(img.height * scale);
+
+      previewCanvas.width = w;
+      previewCanvas.height = h;
+      ctx.clearRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+
+      const removeWhite = document.getElementById('chk-remove-white').checked;
+      const threshold = Number(document.getElementById('range-white-threshold').value);
+
+      if (removeWhite) {
+        const imgData = ctx.getImageData(0, 0, w, h);
+        const d = imgData.data;
+        for (let i = 0; i < d.length; i += 4) {
+          const r = d[i], g = d[i + 1], b = d[i + 2];
+          // 白に近いピクセルを透明化（境界をなめらかにフェザー処理）
+          if (r >= threshold && g >= threshold && b >= threshold) {
+            d[i + 3] = 0;
+          } else if (r >= threshold - 18 && g >= threshold - 18 && b >= threshold - 18) {
+            const avg = (r + g + b) / 3;
+            const alphaRatio = Math.max(0, Math.min(1, (threshold - avg) / 18));
+            d[i + 3] = Math.round(d[i + 3] * alphaRatio);
+          }
+        }
+        ctx.putImageData(imgData, 0, 0);
+      }
+      importState.processedCanvas = previewCanvas;
+    }
+
+    function resetCropSelection() {
+      importState.cropRect = null;
+      document.getElementById('crop-selection-box').style.display = 'none';
+      document.getElementById('btn-clear-crop').classList.add('hidden');
+      document.getElementById('btn-add-cropped-illust').disabled = true;
+      document.getElementById('crop-status-text').textContent = '範囲未選択（ドラッグで囲めます）';
+    }
+
+    function addCanvasRegionToMyIllust(sx, sy, sw, sh) {
+      const srcCanvas = importState.processedCanvas;
+      if (!srcCanvas || sw < 8 || sh < 8) return;
+
+      const out = document.createElement('canvas');
+      const maxOut = 420;
+      const ratio = Math.min(1, maxOut / Math.max(sw, sh));
+      out.width = Math.max(1, Math.round(sw * ratio));
+      out.height = Math.max(1, Math.round(sh * ratio));
+      const octx = out.getContext('2d');
+      octx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, out.width, out.height);
+
+      const dataUrl = out.toDataURL('image/png');
+      const newIllust = { id: 'mi-' + Date.now() + '-' + Math.floor(Math.random() * 1000), src: dataUrl, w: out.width, h: out.height };
+      state.myIllusts.unshift(newIllust);
+      saveMyIllusts();
+      renderLeftPanel();
+      showToast('マイイラストに追加しました！左パネルから配置できます');
+    }
+
+    // 切り抜きドラッグ操作（マウス＆タッチ両対応）
+    const cropWrap = document.getElementById('crop-canvas-wrap');
+    const cropBox = document.getElementById('crop-selection-box');
+
+    function getPointerPosInWrap(e) {
+      const rect = cropWrap.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return {
+        x: Math.max(0, Math.min(rect.width, clientX - rect.left)),
+        y: Math.max(0, Math.min(rect.height, clientY - rect.top)),
+        rectW: rect.width,
+        rectH: rect.height
+      };
+    }
+
+    function onCropStart(e) {
+      e.preventDefault();
+      const pos = getPointerPosInWrap(e);
+      importState.dragging = true;
+      importState.startX = pos.x;
+      importState.startY = pos.y;
+      importState.cropRect = { x: pos.x, y: pos.y, w: 0, h: 0, rectW: pos.rectW, rectH: pos.rectH };
+      cropBox.style.display = 'block';
+      cropBox.style.left = pos.x + 'px';
+      cropBox.style.top = pos.y + 'px';
+      cropBox.style.width = '0px';
+      cropBox.style.height = '0px';
+    }
+
+    function onCropMove(e) {
+      if (!importState.dragging) return;
+      e.preventDefault();
+      const pos = getPointerPosInWrap(e);
+      const x = Math.min(importState.startX, pos.x);
+      const y = Math.min(importState.startY, pos.y);
+      const w = Math.abs(pos.x - importState.startX);
+      const h = Math.abs(pos.y - importState.startY);
+      importState.cropRect = { x, y, w, h, rectW: pos.rectW, rectH: pos.rectH };
+      cropBox.style.left = x + 'px';
+      cropBox.style.top = y + 'px';
+      cropBox.style.width = w + 'px';
+      cropBox.style.height = h + 'px';
+    }
+
+    function onCropEnd() {
+      if (!importState.dragging) return;
+      importState.dragging = false;
+      const r = importState.cropRect;
+      if (r && r.w >= 12 && r.h >= 12) {
+        document.getElementById('btn-clear-crop').classList.remove('hidden');
+        document.getElementById('btn-add-cropped-illust').disabled = false;
+        document.getElementById('crop-status-text').textContent = `選択中: ${Math.round(r.w)}×${Math.round(r.h)}px`;
+      } else {
+        resetCropSelection();
+      }
+    }
+
+    cropWrap.addEventListener('mousedown', onCropStart);
+    window.addEventListener('mousemove', onCropMove);
+    window.addEventListener('mouseup', onCropEnd);
+    cropWrap.addEventListener('touchstart', onCropStart, { passive: false });
+    window.addEventListener('touchmove', onCropMove, { passive: false });
+    window.addEventListener('touchend', onCropEnd);
+
+    document.getElementById('hidden-illust-input').addEventListener('change', (e) => {
+      if (e.target.files && e.target.files.length > 0) handleIllustFiles(e.target.files);
+    });
+    document.getElementById('chk-remove-white').addEventListener('change', renderImportPreview);
+    document.getElementById('range-white-threshold').addEventListener('input', (e) => {
+      document.getElementById('label-white-threshold').textContent = e.target.value;
+      renderImportPreview();
+    });
+    document.getElementById('btn-clear-crop').addEventListener('click', resetCropSelection);
+    document.getElementById('btn-close-import-modal').addEventListener('click', () => {
+      document.getElementById('illust-import-modal').classList.add('hidden');
+    });
+    document.getElementById('btn-add-full-illust').addEventListener('click', () => {
+      const c = importState.processedCanvas;
+      if (c) addCanvasRegionToMyIllust(0, 0, c.width, c.height);
+    });
+    document.getElementById('btn-add-cropped-illust').addEventListener('click', () => {
+      const c = importState.processedCanvas;
+      const r = importState.cropRect;
+      if (!c || !r) return;
+      const scaleX = c.width / r.rectW;
+      const scaleY = c.height / r.rectH;
+      addCanvasRegionToMyIllust(
+        Math.round(r.x * scaleX),
+        Math.round(r.y * scaleY),
+        Math.round(r.w * scaleX),
+        Math.round(r.h * scaleY)
+      );
+      resetCropSelection();
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName) || document.activeElement.isContentEditable) return;
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault(); performUndo();
+      } else if ((e.key === 'Delete' || e.key === 'Backspace') && state.selectedItemId) {
+        pushHistory();
+        state.items = state.items.filter(i => i.id !== state.selectedItemId);
+        state.selectedItemId = null; renderAll();
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      if (window.innerWidth > 1024) closeAllDrawers();
+      fitZoom();
+    });
+
+    window.onload = () => {
+      loadMyIllusts();
+      initDefaultItems();
+      updateHeaderButtons();
+      renderAll();
+      fitZoom();
+    };
+  </script>
+</body>
+</html>
