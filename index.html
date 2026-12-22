@@ -1920,7 +1920,7 @@
             <div class="text-xs font-bold text-slate-700">スタンプ（内蔵SVG）</div>
             <div class="text-[10px] font-bold text-slate-500">${ILLUSTRATIONS.length}種</div>
           </div>
-          <p class="text-[10px] text-slate-500 leading-relaxed">クリックで賞状に追加されます。もともと入れたものは消えません。</p>
+          <p class="text-[10px] text-slate-500 leading-relaxed">イラストは教育用なら自由に使えます。クリックで賞状に追加されます。もともと入れたものは消えません。</p>
           <input id="stamp-search" type="search" value="${escapeHtml(state.stampQuery)}" placeholder="名前でさがす（例：トロフィー、花、桜）" class="w-full text-xs border border-slate-300 rounded-xl px-3 py-2 bg-white focus:outline-none focus:border-teal-500" />
           <div id="stamp-results"></div>
         `;
@@ -2002,7 +2002,7 @@
               <span class="text-xs font-bold text-slate-700">ナビキャラ・ナビアン代表</span>
               <button id="btn-formal-mode" class="text-[10px] px-2 py-1 rounded-lg font-bold border transition ${state.hideAllChars ? 'bg-amber-100 text-amber-800 border-amber-300' : 'bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200'}">${state.hideAllChars ? 'キャラ再表示' : 'キャラなし正式賞状'}</button>
             </div>
-            <p class="text-[10px] text-slate-500">クリックで画像を追加。もともとの要素はそのまま残ります。</p>
+            <p class="text-[10px] text-slate-500">イラストは教育用なら自由に使えます。クリックで画像を追加。もともとの要素はそのまま残ります。</p>
             <div class="grid grid-cols-3 gap-2">
               ${state.naviChars.map(c => `
                 <button data-add-char="navichara:${c.id}" title="${c.name}の画像を追加" class="border border-slate-200 rounded-xl p-1.5 bg-white hover:border-teal-400 transition flex flex-col items-center gap-0.5">
