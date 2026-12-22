@@ -1429,17 +1429,17 @@
       if (!isVert && isLand) {
         // 1. A4横 × 横書き
         layoutMap = {
-          title:  { x: (dim.w - 400) / 2, y: 68,  w: 400, h: 58 },
+          title:  { x: (dim.w - 400) / 2, y: 62,  w: 400, h: 70 },
           award:  { x: (dim.w - 460) / 2, y: 134, w: 460, h: 42 },
           name:   { x: (dim.w - 520) / 2, y: 192, w: 520, h: 58 },
           body:   { x: (dim.w - 600) / 2, y: 266, w: 600, h: 128 },
           date:   { x: (dim.w - 380) / 2, y: 414, w: 380, h: 34 },
-          issuer: { x: (dim.w - 400) / 2, y: 456, w: 400, h: 60 },
+          issuer: { x: (dim.w - 400) / 2, y: 450, w: 400, h: 72 },
         };
       } else if (!isVert && !isLand) {
         // 2. A4縦 × 横書き
         layoutMap = {
-          title:  { x: (dim.w - 380) / 2, y: 92,  w: 380, h: 66 },
+          title:  { x: (dim.w - 380) / 2, y: 88,  w: 380, h: 72 },
           award:  { x: (dim.w - 420) / 2, y: 178, w: 420, h: 48 },
           name:   { x: (dim.w - 440) / 2, y: 256, w: 440, h: 68 },
           body:   { x: (dim.w - 440) / 2, y: 364, w: 440, h: 184 },
@@ -1557,7 +1557,7 @@
 
         if (item.type === 'text') {
           const textDiv = document.createElement('div');
-          textDiv.className = 'text-content w-full h-full flex items-center justify-center whitespace-pre-wrap break-words p-1 overflow-hidden ' +
+          textDiv.className = 'text-content w-full h-full flex items-center justify-center whitespace-pre-wrap break-words p-1 overflow-visible ' +
             (item.vertical ? 'writing-vertical' : 'writing-horizontal');
           textDiv.style.fontSize = item.fontSize + 'px';
           textDiv.style.fontFamily = item.fontFamily;
@@ -2877,7 +2877,11 @@
         backgroundColor: state.paperBg,
         logging: false,
         // 二重防御: data-export-ignore="true" の要素をDOMレベルで完全除外
-        ignoreElements: (el) => el && el.dataset && el.dataset.exportIgnore === 'true'
+        ignoreElements: (el) => el && el.dataset && el.dataset.exportIgnore === 'true',
+        // 文字の上下が切れないよう、出力用コピーでは文字のはみ出しを許可する
+        onclone: (doc) => {
+          doc.querySelectorAll('.text-content').forEach(el => { el.style.overflow = 'visible'; });
+        }
       });
 
       paper.style.transform = prevT;
