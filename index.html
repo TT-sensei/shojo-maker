@@ -599,6 +599,8 @@
       assetCategory: 'celebrate',
       assetQuery: '',
       stampQuery: '',
+      exampleCategory: 'すべて',
+      exampleQuery: '',
       assetLimit: 24,
       navianAttr: 'all',
       navianStage: 'all',
@@ -1171,18 +1173,55 @@
       return list;
     }
 
-    // 実用的な賞状文例集（10種）
+    // 賞状文例集（40種）。子どものよさや小さな成長を言葉にする文を中心に。
+    const TEXT_TEMPLATE_CATEGORIES = ['すべて', '学習', '生活', '友達関係', '挑戦', '係活動', '行事・記念'];
     const TEXT_TEMPLATES = [
-      { title: 'がんばり賞', body: 'あなたは 毎日の学習や生活に\nあきらめず コツコツと取り組みました\nそのすばらしい努力をたたえ ここに表彰します' },
-      { title: '読書たくさん賞', body: 'あなたは たくさんの本と出会い\n心ゆたかに 読書を楽しみました\nこれからも素敵な本の世界を広げてください\nここに そのがんばりを表彰します' },
-      { title: 'あいさつ名人賞', body: 'あなたは 毎朝 明るく元気なあいさつで\nクラスのみんなを笑顔にしてくれました\nそのすばらしい姿に感謝し ここに表彰します' },
-      { title: '運動会・マラソンがんばり賞', body: 'あなたは 目標に向かって練習を重ね\n本番でも力いっぱい走りぬきました\nそのねばり強いがんばりをたたえ 表彰します' },
-      { title: '音楽・合唱がんばり賞', body: 'あなたは 友だちと心を合わせ\n美しい歌声と演奏を とどけてくれました\nそのすばらしい表現力をたたえ 表彰します' },
-      { title: '漢字マスター賞', body: 'あなたは 毎日の漢字練習に\nていねいに取り組み 立派な成績をおさめました\nその努力をたたえ ここに表彰します' },
-      { title: '計算マスター賞', body: 'あなたは 算数の計算問題に意欲的に挑戦し\n正確で速い計算力を身につけました\nその努力をたたえ ここに表彰します' },
-      { title: '係活動ありがとう賞', body: 'あなたは みんなのために\n自分の係の仕事を 責任をもって\n毎日ていねいにやりとげました\n感謝の気持ちをこめて 表彰します' },
-      { title: '親切・やさしさ賞', body: 'あなたは いつも友だちの気持ちを考え\n困っている人に そっと手を差し伸べてくれました\nそのあたたかい心に感謝し ここに表彰します' },
-      { title: '卒業・修了記念', body: 'あなたは この一年間\n心も体も大きく成長し 立派に学びを修めました\nこれからのさらなる活躍を願い ここに表彰します' },
+      // 学習
+      { cat: '学習', title: 'がんばり賞', keywords: '努力 コツコツ 学習 生活 あきらめない', body: 'あなたは 毎日の学習や生活に\nあきらめず コツコツと取り組みました\nそのすばらしい努力をたたえ ここに表彰します' },
+      { cat: '学習', title: '読書たくさん賞', keywords: '本 読書 図書室 物語', body: 'あなたは たくさんの本と出会い\n心ゆたかに 読書を楽しみました\nこれからも素敵な本の世界を広げてください\nここに そのがんばりを表彰します' },
+      { cat: '学習', title: '漢字マスター賞', keywords: '国語 漢字 練習 書き取り', body: 'あなたは 毎日の漢字練習に\nていねいに取り組み 立派な成績をおさめました\nその努力をたたえ ここに表彰します' },
+      { cat: '学習', title: '計算マスター賞', keywords: '算数 計算 正確 速い', body: 'あなたは 算数の計算問題に意欲的に挑戦し\n正確で速い計算力を身につけました\nその努力をたたえ ここに表彰します' },
+      { cat: '学習', title: '音読名人賞', keywords: '国語 音読 声 表現 読む', body: 'あなたは 言葉のひびきを大切に\n聞く人に伝わる音読をしてくれました\nそのすてきな表現をたたえ ここに表彰します' },
+      { cat: '学習', title: 'ノートていねい賞', keywords: 'ノート ていねい 見やすい 整理 学習', body: 'あなたは 学んだことを\n見やすく ていねいにノートへまとめました\nそのこつこつした積み重ねをたたえ 表彰します' },
+      { cat: '学習', title: '発表名人賞', keywords: '発表 意見 伝える 話す', body: 'あなたは 自分の考えを\n相手に伝わるように発表してくれました\nその勇気と工夫をたたえ ここに表彰します' },
+      { cat: '学習', title: '考える力賞', keywords: '考える 理由 工夫 問題解決', body: 'あなたは 「どうしてだろう」と考え\n理由や方法を工夫して学びを深めました\nその考える力をたたえ ここに表彰します' },
+      { cat: '学習', title: '宿題コツコツ賞', keywords: '宿題 家庭学習 毎日 続ける', body: 'あなたは 毎日の宿題に\nコツコツとていねいに取り組みました\nその続ける力をたたえ ここに表彰します' },
+      { cat: '学習', title: '調べ学習賞', keywords: '調べる 探究 資料 まとめる', body: 'あなたは 興味をもったことを\n資料を使って調べ 分かりやすくまとめました\nその探究する姿をたたえ ここに表彰します' },
+      // 生活
+      { cat: '生活', title: 'あいさつ名人賞', keywords: 'あいさつ 朝 明るい 笑顔', body: 'あなたは 毎朝 明るく元気なあいさつで\nクラスのみんなを笑顔にしてくれました\nそのすばらしい姿に感謝し ここに表彰します' },
+      { cat: '生活', title: '忘れ物なし賞', keywords: '忘れ物 準備 持ち物 確認', body: 'あなたは 持ち物を自分で確かめ\n忘れ物なく 学校生活を送ることができました\nそのしっかりした姿をたたえ 表彰します' },
+      { cat: '生活', title: 'そうじ名人賞', keywords: '掃除 そうじ きれい 教室', body: 'あなたは すみずみまで目を配り\nみんなの教室をきれいにしてくれました\nその働く姿に感謝し ここに表彰します' },
+      { cat: '生活', title: '時間を守る賞', keywords: '時間 約束 チャイム 切り替え', body: 'あなたは チャイムの合図で切り替え\n時間を守って行動することができました\nそのけじめのある姿をたたえ 表彰します' },
+      { cat: '生活', title: '整理整頓賞', keywords: '整理 整頓 机 ロッカー 片付け', body: 'あなたは 自分の持ち物や机の周りを\nいつも整理して 気持ちよく過ごしました\nそのていねいな生活をたたえ 表彰します' },
+      { cat: '生活', title: '元気な返事賞', keywords: '返事 はい 元気 反応', body: 'あなたは 名前を呼ばれたとき\n明るく元気な返事をしてくれました\nそのすてきな姿をたたえ ここに表彰します' },
+      { cat: '生活', title: '給食ありがとう賞', keywords: '給食 感謝 食事 残さず', body: 'あなたは 給食を作ってくれる人へ感謝し\nおいしく 気持ちよく食事を楽しみました\nそのありがとうの心をたたえ 表彰します' },
+      // 友達関係
+      { cat: '友達関係', title: '親切・やさしさ賞', keywords: '親切 やさしい 困っている 手伝う', body: 'あなたは いつも友だちの気持ちを考え\n困っている人に そっと手を差し伸べてくれました\nそのあたたかい心に感謝し ここに表彰します' },
+      { cat: '友達関係', title: '声かけ名人賞', keywords: '声かけ 気づく 友達 誘う', body: 'あなたは 友だちの様子によく気づき\nやさしい言葉をかけてくれました\nそのあたたかい関わりをたたえ 表彰します' },
+      { cat: '友達関係', title: 'ありがとう名人賞', keywords: 'ありがとう 感謝 言葉 友達', body: 'あなたは 助けてもらったときに\n「ありがとう」を素直に伝えてくれました\nその感謝の心をたたえ ここに表彰します' },
+      { cat: '友達関係', title: '聞く名人賞', keywords: '聞く 話を聞く 友達 相手', body: 'あなたは 友だちの話を最後まで聞き\n相手の気持ちを受け止めてくれました\nその聞く力をたたえ ここに表彰します' },
+      { cat: '友達関係', title: '応援名人賞', keywords: '応援 励ます 友達 がんばれ', body: 'あなたは 友だちのがんばりに気づき\n心のこもった応援をとどけてくれました\nその励ます力をたたえ ここに表彰します' },
+      { cat: '友達関係', title: 'みんなで遊ぼう賞', keywords: '遊ぶ 仲間 誘う 仲良し', body: 'あなたは 遊びの輪を広げ\nみんなが楽しく過ごせるようにしてくれました\nその仲間を大切にする姿をたたえ 表彰します' },
+      { cat: '友達関係', title: '仲直り名人賞', keywords: '仲直り けんか 謝る 気持ち', body: 'あなたは 気持ちがぶつかったときも\n相手の思いを聞き 仲直りすることができました\nその勇気ある姿をたたえ ここに表彰します' },
+      // 挑戦
+      { cat: '挑戦', title: 'はじめて挑戦賞', keywords: '初めて 挑戦 勇気 新しい', body: 'あなたは 初めてのことにも\n勇気を出して一歩ふみ出しました\nその挑戦する姿をたたえ ここに表彰します' },
+      { cat: '挑戦', title: 'あきらめない賞', keywords: 'あきらめない ねばる 最後まで', body: 'あなたは むずかしい場面でも\nあきらめずに最後まで取り組みました\nそのねばり強い姿をたたえ 表彰します' },
+      { cat: '挑戦', title: '苦手克服賞', keywords: '苦手 克服 できるようになった 成長', body: 'あなたは 苦手だったことに向き合い\n練習を重ねて できることを増やしました\nその成長をたたえ ここに表彰します' },
+      { cat: '挑戦', title: '自分越え賞', keywords: '記録 自分越え 前より 成長', body: 'あなたは 前の自分と向き合い\n一歩ずつ記録や力をのばしました\nその自分を越える姿をたたえ 表彰します' },
+      { cat: '挑戦', title: '勇気の一歩賞', keywords: '勇気 一歩 発表 挑戦', body: 'あなたは どきどきする場面でも\n勇気を出して一歩をふみ出しました\nそのすてきな姿をたたえ ここに表彰します' },
+      { cat: '挑戦', title: '続ける力賞', keywords: '続ける 毎日 習慣 コツコツ', body: 'あなたは 決めたことを\n毎日少しずつ続けることができました\nその積み重ねる力をたたえ ここに表彰します' },
+      // 係活動
+      { cat: '係活動', title: '係活動ありがとう賞', keywords: '係 仕事 責任 みんなのため', body: 'あなたは みんなのために\n自分の係の仕事を 責任をもって\n毎日ていねいにやりとげました\n感謝の気持ちをこめて 表彰します' },
+      { cat: '係活動', title: '係リーダー賞', keywords: '係 リーダー まとめる 声かけ', body: 'あなたは 係の仲間に声をかけ\n仕事が進むようにまとめてくれました\nそのリーダーらしい姿をたたえ 表彰します' },
+      { cat: '係活動', title: '準備名人賞', keywords: '準備 係 道具 先回り', body: 'あなたは 必要な道具を先回りして準備し\nみんなの学習を支えてくれました\nその気配りに感謝し ここに表彰します' },
+      { cat: '係活動', title: '植物のお世話賞', keywords: '植物 水やり お世話 係', body: 'あなたは 植物の様子をよく見て\n毎日ていねいにお世話を続けました\nそのやさしい働きをたたえ 表彰します' },
+      { cat: '係活動', title: '本の整理賞', keywords: '本 図書 整理 係', body: 'あなたは 本の場所を整え\nみんなが読みたい本を見つけやすくしてくれました\nその働きに感謝し ここに表彰します' },
+      { cat: '係活動', title: '朝の会進行賞', keywords: '朝の会 進行 日直 司会', body: 'あなたは 朝の会を落ち着いて進め\nみんなが気持ちよく一日を始められるようにしました\nその姿をたたえ ここに表彰します' },
+      { cat: '係活動', title: '道具を守る賞', keywords: '道具 片付け 管理 係', body: 'あなたは みんなの道具を大切に扱い\n使ったあとの片付けまで責任をもちました\nその働きに感謝し ここに表彰します' },
+      // 行事・記念
+      { cat: '行事・記念', title: '運動会・マラソンがんばり賞', keywords: '運動会 マラソン 走る 練習', body: 'あなたは 目標に向かって練習を重ね\n本番でも力いっぱい走りぬきました\nそのねばり強いがんばりをたたえ 表彰します' },
+      { cat: '行事・記念', title: '音楽・合唱がんばり賞', keywords: '音楽 合唱 演奏 歌声', body: 'あなたは 友だちと心を合わせ\n美しい歌声と演奏を とどけてくれました\nそのすばらしい表現力をたたえ 表彰します' },
+      { cat: '行事・記念', title: '卒業・修了記念', keywords: '卒業 修了 一年間 成長', body: 'あなたは この一年間\n心も体も大きく成長し 立派に学びを修めました\nこれからのさらなる活躍を願い ここに表彰します' },
     ];
 
     // ナビキャラ・ナビアン用プレースホルダーSVG
@@ -2201,18 +2240,58 @@
         container.querySelectorAll('[data-add-phrase]').forEach(b => b.addEventListener('click', () => addTextItem(b.dataset.addPhrase, 22)));
 
       } else if (tab === 'examples') {
+        const catCount = cat => cat === 'すべて' ? TEXT_TEMPLATES.length : TEXT_TEMPLATES.filter(t => t.cat === cat).length;
         container.innerHTML = `
-          <div class="text-xs font-bold text-slate-700">賞状文例集（10種・ワンクリック適用）</div>
+          <div class="text-xs font-bold text-slate-700">賞状文例集（${TEXT_TEMPLATES.length}種・ワンクリック適用）</div>
           <p class="text-[10px] text-slate-500 leading-relaxed">選ぶと共通の賞名と本文が変わります。名簿に個別の賞名・本文がある人は、そちらが優先されます。</p>
+          <input id="example-search" type="search" value="${escapeHtml(state.exampleQuery)}" placeholder="文例をさがす（例：音読、係、ありがとう）" class="w-full text-[11px] p-2 border border-slate-300 rounded-xl focus:outline-none focus:border-teal-500" />
+          <div class="flex flex-wrap gap-1">
+            ${TEXT_TEMPLATE_CATEGORIES.map(cat => `
+              <button data-example-cat="${cat}" class="example-cat-btn px-2 py-1 rounded-full border text-[10px] font-bold transition ${state.exampleCategory === cat ? 'bg-teal-600 border-teal-600 text-white' : 'bg-white border-slate-200 text-slate-600 hover:border-teal-400'}">${cat} ${catCount(cat)}</button>
+            `).join('')}
+          </div>
+          <div id="example-count" class="text-[10px] text-slate-500"></div>
           <div class="space-y-1.5">
             ${TEXT_TEMPLATES.map((t, idx) => `
-              <button data-ttpl="${idx}" class="ttpl-btn w-full text-left p-2.5 rounded-xl border border-slate-200 hover:border-teal-400 hover:bg-teal-50/40 bg-white transition">
-                <div class="text-xs font-bold text-slate-800">${t.title}</div>
+              <button data-ttpl="${idx}" data-example-item data-cat="${t.cat}" data-search="${escapeHtml((t.title + ' ' + t.cat + ' ' + t.keywords + ' ' + t.body).toLowerCase())}" class="ttpl-btn w-full text-left p-2.5 rounded-xl border border-slate-200 hover:border-teal-400 hover:bg-teal-50/40 bg-white transition">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="text-xs font-bold text-slate-800">${t.title}</div>
+                  <span class="shrink-0 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-teal-50 text-teal-700 border border-teal-100">${t.cat}</span>
+                </div>
                 <div class="text-[10px] text-slate-500 line-clamp-2 mt-0.5">${t.body.replace(/\n/g, ' ')}</div>
               </button>
             `).join('')}
           </div>
+          <div id="example-empty" class="hidden text-[11px] text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-2.5">当てはまる文例がありません。言葉を短くするか、カテゴリを「すべて」にしてみてください。</div>
         `;
+        const applyExampleFilter = () => {
+          const q = state.exampleQuery.trim().toLowerCase();
+          let shown = 0;
+          container.querySelectorAll('[data-example-item]').forEach(btn => {
+            const okCat = state.exampleCategory === 'すべて' || btn.dataset.cat === state.exampleCategory;
+            const okQuery = !q || btn.dataset.search.includes(q);
+            const show = okCat && okQuery;
+            btn.classList.toggle('hidden', !show);
+            if (show) shown++;
+          });
+          container.querySelectorAll('.example-cat-btn').forEach(btn => {
+            const active = btn.dataset.exampleCat === state.exampleCategory;
+            btn.className = `example-cat-btn px-2 py-1 rounded-full border text-[10px] font-bold transition ${active ? 'bg-teal-600 border-teal-600 text-white' : 'bg-white border-slate-200 text-slate-600 hover:border-teal-400'}`;
+          });
+          const countEl = container.querySelector('#example-count');
+          if (countEl) countEl.textContent = `${shown}件を表示中（全${TEXT_TEMPLATES.length}件）`;
+          const emptyEl = container.querySelector('#example-empty');
+          if (emptyEl) emptyEl.classList.toggle('hidden', shown !== 0);
+        };
+        container.querySelector('#example-search').addEventListener('input', e => {
+          state.exampleQuery = e.target.value;
+          applyExampleFilter();
+        });
+        container.querySelectorAll('.example-cat-btn').forEach(btn => btn.addEventListener('click', () => {
+          state.exampleCategory = btn.dataset.exampleCat;
+          applyExampleFilter();
+        }));
+        applyExampleFilter();
         container.querySelectorAll('.ttpl-btn').forEach(b => b.addEventListener('click', () => {
           pushHistory();
           const tpl = TEXT_TEMPLATES[Number(b.dataset.ttpl)];
