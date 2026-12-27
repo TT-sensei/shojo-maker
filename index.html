@@ -973,6 +973,7 @@
       ['navichara', 'ナビキャラ'],
       ['navian', 'ナビアン'],
       ['items', '道具・学用品'],
+      ['backgrounds', '背景'],
     ];
     let assetCatalog = null;
     let assetCatalogPromise = null;
@@ -1038,6 +1039,14 @@
       if (category === 'navian') {
         return state.navians.map(c => makeAsset(category, c.name, 'assets/web/fantasy/monsters/zako/' + c.id + '.webp', 'square', { attr: c.attr, stage: '通常' }));
       }
+      if (category === 'backgrounds') {
+        return [
+          ['教室・授業', 'assets/web/backgrounds/daily/daily-classroom.webp'],
+          ['校庭・放課後', 'assets/web/backgrounds/daily/daily-schoolyard.webp'],
+          ['森', 'assets/web/fantasy/backgrounds/forest.webp'],
+          ['町', 'assets/web/fantasy/backgrounds/town.webp'],
+        ].map(([name, path]) => makeAsset(category, name, path, 'scene'));
+      }
       if (category === 'items') {
         return [
           ['虫めがね', 'mushimegane'], ['地球儀', 'chikyugi'], ['絵の具', 'enogu'],
@@ -1056,11 +1065,15 @@
         if (category === 'celebrate') {
           const usage = c.groups.usage || {};
           const shortNames = { 'group-celebration': '6人でお祝い', 'group-confetti-jump': '紙吹雪ジャンプ', 'group-celebration-cake': 'ケーキでお祝い', 'group-trophy-steps': 'トロフィー', 'group-balloon-arch': '風船アーチ', 'group-high-five': 'ハイタッチ', 'group-goal-tape': 'ゴールテープ', 'group-clear-medals': '金メダル', 'group-clear-star': '大きな金の星', 'group-clear-crown': '大きな王冠', 'group-clear-treasure': '宝箱', 'group-clear-gem': '虹色の宝石', 'group-clear-rainbow': '虹のアーチ', 'group-cheering': '応援・達成', 'group-jump-cheer': 'ジャンプして喜ぶ', 'group-jumping': '手をつないでジャンプ', 'group-huddle': '肩を組む6人', 'group-circle': '円陣の6人', 'group-welcome': '手をのばして迎える', 'group-standing-peace': '並んでピース', 'group-walk-smile': '笑顔で歩く', 'group-walk-parade': '手をふって歩く', 'group-presenting': '6人で案内', 'group-sky': '青空の集合' };
-          return CELEBRATE_SLUGS.map(slug => { const desc = usage[slug.replace(/^group-/, '')] || usage[slug] || ''; return makeAsset(category, shortNames[slug] || cleanAssetName(desc) || '6人のお祝い', 'assets/web/groups/' + slug + '.webp', 'scene', { keywords: desc + ' お祝い 喜ぶ 達成 ' + slug }); });
+          const catalogSlugs = (c.groups.files || []).map(file => file.replace(/\.[^.]+$/, ''));
+          const slugs = [...CELEBRATE_SLUGS, ...catalogSlugs.filter(slug => !CELEBRATE_SLUGS.includes(slug))];
+          return slugs.map(slug => { const desc = usage[slug.replace(/^group-/, '')] || usage[slug] || ''; return makeAsset(category, shortNames[slug] || cleanAssetName(desc) || '6人の集合絵', 'assets/web/groups/' + slug + '.webp', 'scene', { keywords: desc + ' お祝い 喜ぶ 達成 集合絵 ' + slug }); });
         }
         if (category === 'clear') {
           const usage = c.fantasy.groups.usage || {};
-          return CLEAR_SLUGS.map(slug => makeAsset(category, cleanAssetName(usage[slug]) || 'ゲームクリア・達成', 'assets/web/fantasy/groups/' + slug + '.webp', 'scene', { keywords: (usage[slug] || '') + ' ' + slug }));
+          const catalogSlugs = (c.fantasy.groups.files || []).map(file => file.replace(/\.[^.]+$/, ''));
+          const slugs = [...CLEAR_SLUGS, ...catalogSlugs.filter(slug => !CLEAR_SLUGS.includes(slug))];
+          return slugs.map(slug => makeAsset(category, cleanAssetName(usage[slug]) || 'ファンタジー集合絵', webpPath(c.fantasy.groups.webBasePath || 'assets/web/fantasy/groups', slug + '.png'), 'scene', { keywords: (usage[slug] || '') + ' ファンタジー 集合絵 ' + slug }));
         }
         if (category === 'daily') {
           const daily = (c.groups.daily.files || []).map(file => {
@@ -1131,6 +1144,23 @@
             const name = c.items.usage[slug] || slug;
             return makeAsset(category, name, webpPath(c.items.webBasePath, file), 'square', { keywords: slug });
           });
+        }
+        if (category === 'backgrounds') {
+          const sections = [
+            [c.backgrounds && c.backgrounds.daily, '日常の背景'],
+            [c.backgrounds && c.backgrounds.factory, '工場の背景'],
+            [c.fantasy && c.fantasy.backgrounds, 'ファンタジーの背景'],
+          ];
+          const list = [];
+          sections.forEach(([section, label]) => {
+            if (!section) return;
+            (section.files || []).forEach(file => {
+              const slug = String(file).replace(/\.[^.]+$/, '');
+              const name = cleanAssetName((section.usage || {})[slug]) || slug;
+              list.push(makeAsset(category, name, webpPath(section.webBasePath, slug + '.png'), 'scene', { keywords: label + ' 背景 ' + ((section.usage || {})[slug] || '') + ' ' + slug }));
+            });
+          });
+          return list;
         }
       } catch (e) {
         console.warn('イラストカタログの組み立てに失敗:', e);
